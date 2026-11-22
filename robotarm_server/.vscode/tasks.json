@@ -59,13 +59,20 @@
         {
             // "label": "build_copy_run",
             "label": "custom_run2",
+            // "label": "custom_run",
             "type": "shell",
             // "options": {
             //     "env": {
             //         "CARGO_LOG": "cargo::core::compiler::fingerprint=info",
             //     }
             // },
-            "command": "cargo run",
+            "command": "cargo",
+            "args": [
+                "run",
+                "--no-default-features",
+                "--target",
+                "x86_64-pc-windows-msvc"
+            ],
             // "command": "cargo run --release",
             "problemMatcher": []
         },

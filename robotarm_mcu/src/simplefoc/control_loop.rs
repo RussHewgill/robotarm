@@ -214,15 +214,15 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
             }
         }
 
-        #[cfg(feature = "debug_logging")]
-        if self.debug_us_interval() > 0 {
-            if t_us - self.prev_debug_us >= self.debug_us_interval() {
-                self.debug = true;
-                self.prev_debug_us = t_us;
-            } else {
-                self.debug = false;
-            }
-        }
+        // #[cfg(feature = "debug_logging")]
+        // if self.debug_us_interval() > 0 {
+        //     if t_us - self.prev_debug_us >= self.debug_us_interval() {
+        //         self.debug = true;
+        //         self.prev_debug_us = t_us;
+        //     } else {
+        //         self.debug = false;
+        //     }
+        // }
 
         let shaft_angle = self.get_shaft_angle();
         self.shaft_velocity = self.get_shaft_velocity(t_us);

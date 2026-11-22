@@ -1,21 +1,25 @@
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use serial2::SerialPort;
 use tracing::{debug, error, info, trace, warn};
 
 use bytes::{Buf, BytesMut};
 use postcard::accumulator::FeedResult;
-use std::time::Duration;
-use tokio::{
-    io::AsyncReadExt,
-    sync::mpsc::{UnboundedReceiver, UnboundedSender},
-    time::Instant,
-};
-use tokio_serial::SerialPortBuilderExt;
+use std::time::{Duration, Instant};
+use tokio::sync::mpsc::UnboundedReceiver;
+
+// use serialport::SerialPort;
+// use tokio::{
+//     io::AsyncReadExt,
+//     sync::mpsc::{UnboundedReceiver, UnboundedSender},
+//     time::Instant,
+// };
+// use tokio_serial::SerialPortBuilderExt;
 
 use robotarm_protocol::{MotorId, SerialCommand, SerialLogMessage, SerialPacket};
 
 enum Rs485State {
     Idle,
-    WaitingForResponse(MotorId, Instant),
+    WaitingForResponse(MotorId, Instant, Instant),
 }
 
 pub struct Rs485Listener {
@@ -35,6 +39,95 @@ pub struct Rs485Listener {
     state: Rs485State,
 }
 
+impl Rs485Listener {
+    // pub fn new(
+    // ) -> Self {
+    // }
+
+    pub fn init(
+        rx_command: UnboundedReceiver<SerialCommand>,
+        tx_msg: tokio::sync::broadcast::Sender<SerialLogMessage>,
+        port: String,
+        baud_rate: u32,
+    ) {
+        std::thread::spawn(move || {
+            let mut listener = Self {
+                rx_command,
+                tx_msg,
+                port,
+                baud_rate,
+                bytes: BytesMut::new(),
+                raw_buf: [0; 1024],
+                accum: postcard::accumulator::CobsAccumulator::new(),
+                state: Rs485State::Idle,
+            };
+
+            loop {
+                if let Err(e) = listener.listen() {
+                    error!("Error in RS485 listener: {:?}", e);
+                }
+                std::thread::sleep(Duration::from_millis(1000));
+            }
+        });
+    }
+
+    fn listen(&mut self) -> Result<()> {
+        // let mut port = tokio_serial::new(&self.port, self.baud_rate).open_native_async()?;
+        // port.set_exclusive(false)
+        //     .expect("Unable to set serial port non-exclusive");
+        // port.set_timeout(Duration::from_micros(1))
+        //     .expect("Failed to set serial port timeout");
+
+        let mut port = serial2::SerialPort::open(self.port.clone(), self.baud_rate)?;
+
+        debug!("Opened serial port: {}", &self.port);
+
+        loop {
+            match self.state {
+                Rs485State::Idle => {
+                    // debug!("Listening");
+                    self._listen(&mut port)?;
+                }
+                Rs485State::WaitingForResponse(id, t0, timeout) => {
+                    if Instant::now() > timeout {
+                        warn!("Response timeout for motor {:?}", id);
+                        self.state = Rs485State::Idle;
+                    } else {
+                        // debug!("Waiting for response");
+                        self.receive_message(&mut port)?;
+                    }
+                }
+            }
+            // self._listen(&mut port).await?;
+        }
+
+        // Ok(())
+    }
+
+    fn _listen(&mut self, port: &mut SerialPort) -> Result<()> {
+        if let Ok(cmd) = self.rx_command.try_recv() {
+            debug!("Received command to send on port: {:?}", cmd);
+            self.send_command(port, cmd)?;
+            return Ok(());
+        }
+
+        // read but ignore
+        port.read(&mut self.raw_buf)?;
+
+        Ok(())
+    }
+
+    fn send_command(&mut self, port: &mut SerialPort, cmd: SerialCommand) -> Result<()> {
+        unimplemented!()
+    }
+
+    fn receive_message(&mut self, port: &mut SerialPort) -> Result<()> {
+        unimplemented!()
+    }
+}
+
+// async
+#[cfg(feature = "nope")]
 impl Rs485Listener {
     pub fn new(
         rx_command: UnboundedReceiver<SerialCommand>,
@@ -56,9 +149,13 @@ impl Rs485Listener {
     }
 
     pub async fn listen(&mut self) -> Result<()> {
-        let mut port = tokio_serial::new(&self.port, self.baud_rate).open_native_async()?;
-        port.set_exclusive(false)
-            .expect("Unable to set serial port non-exclusive");
+        // let mut port = tokio_serial::new(&self.port, self.baud_rate).open_native_async()?;
+        // port.set_exclusive(false)
+        //     .expect("Unable to set serial port non-exclusive");
+        // port.set_timeout(Duration::from_micros(1))
+        //     .expect("Failed to set serial port timeout");
+
+        let mut port = serial2::SerialPort::open(self.port, self.baud_rate);
 
         debug!("Opened serial port: {}", &self.port);
 
@@ -68,8 +165,8 @@ impl Rs485Listener {
                     // debug!("Listening");
                     self._listen(&mut port).await?;
                 }
-                Rs485State::WaitingForResponse(id, t0) => {
-                    if Instant::now() > t0 {
+                Rs485State::WaitingForResponse(id, t0, timeout) => {
+                    if Instant::now() > timeout {
                         warn!("Response timeout for motor {:?}", id);
                         self.state = Rs485State::Idle;
                     } else {
@@ -84,6 +181,7 @@ impl Rs485Listener {
         // Ok(())
     }
 
+    // shouldn't ever receive a message when idle, only when waiting for response
     async fn _listen(&mut self, port: &mut tokio_serial::SerialStream) -> Result<()> {
         tokio::select! {
             Some(cmd) = self.rx_command.recv() => {
@@ -106,9 +204,15 @@ impl Rs485Listener {
             match port.try_write(&packet) {
                 Ok(_) => {
                     if let Some((id, timeout)) = cmd.response_expected() {
+                        // debug!(
+                        //     "Setting state to WaitingForResponse for motor {:?}, timeout {} us",
+                        //     id, timeout
+                        // );
+                        let now = Instant::now();
                         self.state = Rs485State::WaitingForResponse(
                             id,
-                            Instant::now() + Duration::from_micros(timeout),
+                            now,
+                            now + Duration::from_micros(timeout as u64),
                         );
                     }
                 }
@@ -126,19 +230,25 @@ impl Rs485Listener {
         match port.try_read(&mut self.raw_buf) {
             Ok(n) => {
                 // debug!("Read {} bytes", n);
-                debug!("Read {} bytes: {:?}", n, &self.raw_buf[..n]);
+                // debug!("Read {} bytes: {:?}", n, &self.raw_buf[..n]);
                 self.bytes.extend_from_slice(&self.raw_buf[..n]);
                 match self.run_accum(n) {
                     Ok(Some(msg)) => {
                         // if the message ID matches the expected response ID, update the state to Idle
                         match self.state {
-                            Rs485State::WaitingForResponse(id, _) => {
+                            Rs485State::WaitingForResponse(id, t0, timeout) => {
                                 if msg.id() == id {
+                                    debug!(
+                                        "Got response, setting state to idle, actual time: {:?}",
+                                        t0.elapsed().as_micros()
+                                    );
                                     self.state = Rs485State::Idle;
                                 }
                             }
                             Rs485State::Idle => {
-                                unimplemented!()
+                                error!("State already set to idle?");
+                                // unimplemented!()
+                                panic!()
                             }
                         }
 
@@ -168,7 +278,7 @@ impl Rs485Listener {
     }
 
     fn run_accum(&mut self, n: usize) -> Result<Option<SerialLogMessage>> {
-        debug!("Running accumulator with {} bytes", n);
+        // debug!("Running accumulator with {} bytes", n);
         if n == 0 {
             return Ok(None);
         }
@@ -211,7 +321,7 @@ impl Rs485Listener {
                             return Ok(None);
                         }
                         SerialPacket::LogMessage(msg) => {
-                            debug!("Deserialized message: {:?}", msg);
+                            // debug!("Deserialized message: {:?}", msg);
                             return Ok(Some(msg));
                         }
                     }

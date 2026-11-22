@@ -18,5 +18,6 @@ pub use crate::types::*;
 
 const ENCODER_CALIBRATION_CHUNK_SIZE: usize = 8;
 
-pub const BAUD_RATE: u32 = 115_200;
-// pub const BAUD_RATE: u64 = 921_600 * 2;
+// pub const BAUD_RATE: u32 = 115_200;
+pub const BAUD_RATE: u32 = 921_600;
+// pub const BAUD_RATE: u32 = 921_600 * 2;

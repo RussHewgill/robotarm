@@ -1,6 +1,6 @@
 use defmt::{debug, error, info, warn};
 
-use embassy_time::Instant;
+use embassy_time::{Instant, Timer};
 use postcard::accumulator::FeedResult;
 
 use crate::comms::{CommsMutex, logger::CommsLogger};
@@ -8,7 +8,7 @@ use robotarm_protocol::{MotorId, SerialCommand, SerialLogMessage, SerialPacket};
 
 enum CommsState {
     RxOnly,
-    Responding(Instant),
+    Responding(Instant, Instant),
 }
 
 pub struct Rs485Comms {
@@ -33,14 +33,14 @@ impl Rs485Comms {
             CommsState::RxOnly => {
                 self.listen().await;
             }
-            CommsState::Responding(instant) => {
+            CommsState::Responding(t0, timeout) => {
                 // debug!("Responding");
-                self.respond(instant).await;
+                self.respond(t0, timeout).await;
             }
         }
     }
 
-    async fn respond(&mut self, instant: Instant) {
+    async fn respond(&mut self, t0: Instant, instant: Instant) {
         loop {
             if Instant::now() >= instant {
                 warn!("Response time elapsed, switching to RxOnly");
@@ -58,7 +58,10 @@ impl Rs485Comms {
                             if let Err(e) = self.rs485.send(&self.send_buf[..len]).await {
                                 error!("Failed to send log message: {:?}", e);
                             } else {
-                                debug!("Log message sent successfully, setting to RxOnly");
+                                debug!(
+                                    "Log message sent successfully, setting to RxOnly, elapsed: {:?}",
+                                    t0.elapsed().as_micros() as u64
+                                );
                                 self.state = CommsState::RxOnly;
                                 return;
                             }
@@ -150,13 +153,16 @@ impl Rs485Comms {
                 if let Some((id, timeout)) = cmd.response_expected() {
                     // debug!("timeout for server: {}", timeout_server);
                     // debug!("timeout for motor:  {}", timeout_motor);
+                    debug!("Setting timeout for response: {}", timeout);
+                    let now = Instant::now();
                     self.state = CommsState::Responding(
-                        Instant::now() + embassy_time::Duration::from_micros(timeout),
+                        now,
+                        now + embassy_time::Duration::from_micros(timeout as u64),
                     );
                 }
 
                 match cmd {
-                    SerialCommand::PingRequest { id, hardware_id } => {
+                    SerialCommand::PingRequest { id, .. } => {
                         crate::comms::LOG_CHAN
                             .send(robotarm_protocol::SerialLogMessage::PingResponse { id })
                             .await;
@@ -199,9 +205,40 @@ impl Rs485Comms {
 }
 
 #[embassy_executor::task]
-pub async fn rs485_test_response_task(logger: CommsLogger) -> ! {
+pub async fn rs485_test_response_task(mut logger: CommsLogger) -> ! {
+    let freq = 10_000;
+    // let mut ticker = embassy_time::Ticker::every(embassy_time::Duration::from_hz(freq));
+
+    let mut queued = false;
+    let mut t0 = Instant::now().as_micros() as u64;
+
     loop {
-        //
+        if queued {
+            // let t_us = Instant::now().as_micros() as u64;
+            let msg = robotarm_protocol::SerialLogMessage::MotorStatus {
+                id: MotorId(0),
+                // timestamp: t_us,
+                timestamp: t0,
+                position: 0.,
+                output_position: 0.,
+            };
+            logger.send_log_msg(msg);
+
+            queued = false;
+        } else {
+            match logger.recv() {
+                Ok(cmd) => {
+                    // debug!("Received Command: {:?}", msg);
+                    queued = true;
+                    t0 = Instant::now().as_micros() as u64;
+                }
+                Err(e) => {
+                    // error!("Failed to receive log message");
+                }
+            }
+        }
+        // ticker.next().await;
+        Timer::after_micros(1_000_000 / freq).await;
     }
 }
 

@@ -2123,7 +2123,7 @@ fn main() -> ! {
     // config.baudrate = 115_200;
     // config.baudrate = 921_600;
     // config.baudrate = 921_600 * 2;
-    config.baudrate = robotarm_protocol::BAUD_RATE;
+    config.baudrate = robotarm_protocol::BAUD_RATE as u32;
 
     let mut pin_de = embassy_rp::gpio::Output::new(pin_de, embassy_rp::gpio::Level::Low);
 
@@ -2149,7 +2149,7 @@ fn main() -> ! {
     //     }
     // }
 
-    #[cfg(feature = "nope")]
+    // #[cfg(feature = "nope")]
     embassy_rp::multicore::spawn_core1(
         p.CORE1,
         unsafe { &mut *core::ptr::addr_of_mut!(init::CORE1_STACK) },

@@ -12,7 +12,7 @@ impl MotorId {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct MotorConfigs {
-    configs: heapless::Vec<MotorConfigValue, 16>,
+    pub configs: heapless::Vec<MotorConfigValue, 16>,
 }
 
 impl MotorConfigs {

@@ -7,20 +7,46 @@
 
 pub mod comms_controller;
 pub mod logging;
+#[cfg(feature = "rpi")]
 pub mod rs485_listener;
+#[cfg(feature = "rpi")]
 pub mod websocket_listener;
 // pub mod websocket_server;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use tracing::{debug, error, info, trace, warn};
 
-use serialport::SerialPortType;
+// use serialport::SerialPortType;
 use tokio::net::TcpListener;
-use tokio_serial::SerialPortBuilderExt;
+// use tokio_serial::SerialPortBuilderExt;
 
 use robotarm_protocol::{SerialCommand, SerialLogMessage, SerialPacket};
+use tracing_subscriber::fmt::time;
+
+use crate::comms_controller::CommsController;
 
 pub const SERVER_ADDR: &str = "0.0.0.0:8080";
+
+#[cfg(feature = "nope")]
+fn main() {
+    logging::init_logs();
+
+    let (tx_command, rx_command) = tokio::sync::mpsc::unbounded_channel();
+    let (tx_msg, rx_msg) = tokio::sync::broadcast::channel(32);
+
+    let mut comms = comms_controller::CommsController::new(rx_command, tx_command, tx_msg);
+
+    let cmd = SerialCommand::RequestMotorStatus {
+        id: robotarm_protocol::MotorId(0),
+        timeout: 0,
+    };
+
+    let timeout = comms.calculate_timeout(&cmd);
+
+    debug!("Calculated timeout: {:?}", timeout);
+
+    //
+}
 
 /// RS485 test
 #[tokio::main]
@@ -30,9 +56,9 @@ async fn main() -> Result<()> {
 
     debug!("Starting RS485 test");
 
-    for port in serialport::available_ports().unwrap() {
-        debug!("Found port: {:?}", port);
-    }
+    // for port in serialport::available_ports().unwrap() {
+    //     debug!("Found port: {:?}", port);
+    // }
 
     // let port = "/dev/ttyS0";
     let port = "/dev/ttyAMA0";
@@ -42,8 +68,8 @@ async fn main() -> Result<()> {
     // let baud_rate = 921_600 * 2;
     let baud_rate = robotarm_protocol::BAUD_RATE;
 
-    let (tx_command, rx_command) = tokio::sync::mpsc::unbounded_channel();
-    let (tx_msg, rx_msg) = tokio::sync::broadcast::channel(32);
+    // let (tx_command, rx_command) = tokio::sync::mpsc::unbounded_channel();
+    // let (tx_msg, rx_msg) = tokio::sync::broadcast::channel(32);
 
     // let mut rs485 =
     //     crate::rs485_listener::Rs485Listener::new(rx_command, tx_msg, port.to_string(), baud_rate);
@@ -52,29 +78,65 @@ async fn main() -> Result<()> {
     // port.set_exclusive(false)
     //     .expect("Unable to set serial port non-exclusive");
 
-    tokio::spawn(async move {
-        let mut rs485 = crate::rs485_listener::Rs485Listener::new(
-            rx_command,
-            tx_msg,
-            port.to_string(),
-            baud_rate,
-        );
-        loop {
-            if let Err(e) = rs485.listen().await {
-                error!("RS485 listener error: {:?}", e);
-            }
-        }
-    });
+    // tokio::spawn(async move {
+    //     let mut rs485 = crate::rs485_listener::Rs485Listener::new(
+    //         rx_command,
+    //         tx_msg,
+    //         port.to_string(),
+    //         baud_rate as u32,
+    //     );
+    //     loop {
+    //         if let Err(e) = rs485.listen().await {
+    //             error!("RS485 listener error: {:?}", e);
+    //         }
+    //     }
+    // });
 
     // rs485.listen().await.unwrap();
 
-    // #[cfg(feature = "nope")]
+    let mut n = 0;
+    #[cfg(feature = "nope")]
     loop {
         // debug!("Looping");
 
-        let cmd = SerialCommand::PingRequest {
+        // let cmd = SerialCommand::PingRequest {
+        //     id: robotarm_protocol::MotorId(0),
+        //     hardware_id: 0,
+        // };
+
+        let timeout = u32::MAX;
+        // let timeout = 1806; // 115200 baud
+        // let timeout = 226; // 1 Mbps
+
+        let cmd = SerialCommand::RequestMotorStatus {
+            id: robotarm_protocol::MotorId(u8::MAX),
+            timeout,
+        };
+        let response = SerialLogMessage::MotorStatus {
+            id: robotarm_protocol::MotorId(u8::MAX),
+            timestamp: u64::MAX,
+            position: 0.,
+            output_position: 0.,
+        };
+
+        let size0 = robotarm_protocol::serialize_std(robotarm_protocol::SerialPacket::Command(cmd))
+            .unwrap();
+        let size1 =
+            robotarm_protocol::serialize_std(robotarm_protocol::SerialPacket::LogMessage(response))
+                .unwrap();
+
+        // debug!("Size 0 = {}", size0.len());
+        // debug!("Size 1 = {}", size1.len());
+
+        let timeout = CommsController::get_timeout(size0.len() + size1.len());
+
+        let timeout = timeout * 100;
+
+        // debug!("Timeout for baud rate {}: {}", baud_rate, timeout);
+
+        let cmd = SerialCommand::RequestMotorStatus {
             id: robotarm_protocol::MotorId(0),
-            hardware_id: 0,
+            timeout: timeout,
         };
 
         // if let Some(packet) = robotarm_protocol::serialize_std(SerialPacket::Command(cmd)) {
@@ -84,7 +146,9 @@ async fn main() -> Result<()> {
         //     }
         // }
 
-        debug!("Sending ping");
+        // debug!("Sending status request, n = {}", n);
+        // n += 1;
+
         tx_command.send(cmd).unwrap();
 
         tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
@@ -129,7 +193,12 @@ async fn main() -> Result<()> {
 
     // debug!("Size: {}", size);
 
-    // Ok(())
+    let mut port = serial2::SerialPort::open(port, baud_rate)?;
+
+    let timeout = port.get_read_timeout()?;
+    debug!("Read timeout for serial port: {:?}", timeout);
+
+    Ok(())
 }
 
 /// Main

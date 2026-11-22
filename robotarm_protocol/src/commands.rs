@@ -1,7 +1,7 @@
 use postcard::experimental::max_size::MaxSize;
 use serde::{Deserialize, Serialize};
 
-use crate::BAUD_RATE;
+// use crate::BAUD_RATE;
 use crate::ENCODER_CALIBRATION_CHUNK_SIZE;
 use crate::types::*;
 
@@ -88,6 +88,8 @@ use crate::types::*;
 //     },
 // }
 
+pub type Timeout = u32;
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, MaxSize)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum SerialCommand {
@@ -104,6 +106,7 @@ pub enum SerialCommand {
     PingRequest {
         id: MotorId,
         hardware_id: u64,
+        timeout: Timeout,
     },
     Init {
         id: MotorId,
@@ -117,14 +120,17 @@ pub enum SerialCommand {
     },
     RequestSettings {
         id: MotorId,
+        timeout: Timeout,
     },
     /// expects a MotorData response
     RequestMotorStatus {
         id: MotorId,
+        timeout: Timeout,
     },
     // expects an ADRCData response
     RequestADRCStatus {
         id: MotorId,
+        timeout: Timeout,
     },
     SetADRCParam {
         id: MotorId,
@@ -164,10 +170,10 @@ impl SerialCommand {
             SerialCommand::Init { id } => *id,
             SerialCommand::SaveConfigToFlash { id } => *id,
             SerialCommand::SetMotorConfig { id, .. } => *id,
-            SerialCommand::RequestSettings { id } => *id,
-            SerialCommand::RequestMotorStatus { id } => *id,
+            SerialCommand::RequestSettings { id, .. } => *id,
+            SerialCommand::RequestMotorStatus { id, .. } => *id,
             SerialCommand::SetADRCParam { id, .. } => *id,
-            SerialCommand::RequestADRCStatus { id } => *id,
+            SerialCommand::RequestADRCStatus { id, .. } => *id,
             SerialCommand::SetEncoderCalibrationData { id, .. } => *id,
             // _ => MotorId::UNSET,
         }
@@ -181,54 +187,30 @@ impl SerialCommand {
     /// FOC loop at 10-20 kHz
     /// assume one loop receive command, one to process, and one to send
     /// 3 periods, 100 - 200 us
-    pub const fn response_expected(&self) -> Option<(MotorId, u64)> {
-        // use crate::messages::SerialLogMessage;
-
-        // let size = core::mem::size_of_val(self);
-        // let timeout = (size as u64 * 8) / BAUD_RATE as u64;
-
-        // let processing_time = 200;
-        // let processing_time = 600;
-        let processing_time = 100_000;
-
+    pub const fn response_expected(&self) -> Option<(MotorId, Timeout)> {
         match self {
-            // SerialCommand::RequestSettings { id, .. } => {
-            //     let size = MotorConfigs::POSTCARD_MAX_SIZE + 4 + core::mem::size_of_val(self);
-            //     let timeout = (size as u64 * 8) / BAUD_RATE as u64 + processing_time;
-            //     // Some((*id, timeout))
-            //     unimplemented!()
-            // }
-            // SerialCommand::RequestMotorStatus { id } => {
-            //     let response =
-            //         crate::SerialPacket::LogMessage(crate::SerialLogMessage::MotorStatus {
-            //             id: MotorId(0),
-            //             timestamp: 0,
-            //             position: 0.,
-            //             velocity: Some(0.),
-            //         });
-            //     let size = core::mem::size_of_val(self) + core::mem::size_of_val(&response);
-            //     let timeout = (size as u64 * 8) / BAUD_RATE as u64 + processing_time;
-            //     // Some((*id, timeout))
-            //     unimplemented!()
-            // }
-            // SerialCommand::RequestADRCStatus { id, .. } => {
-            //     // Some((*id, timeout))
-            //     unimplemented!()
-            // }
-            SerialCommand::PingRequest { id, .. } => {
-                let size = core::mem::size_of_val(self)
-                    + core::mem::size_of_val(&crate::SerialPacket::LogMessage(
-                        crate::SerialLogMessage::PingResponse { id: MotorId(0) },
-                    ));
-                let baud_rate = BAUD_RATE as f32 / 1_000_000.0;
-                let time = (size as f32 * 8.0) / baud_rate;
-
-                // let timeout = 1 / (BAUD_RATE as u64 / (size as u64 * 8)) + processing_time;
-                let timeout = time as u64 + processing_time;
-
-                Some((*id, timeout))
-            }
+            SerialCommand::RequestSettings { id, timeout } => Some((*id, *timeout)),
+            SerialCommand::RequestMotorStatus { id, timeout } => Some((*id, *timeout)),
+            SerialCommand::RequestADRCStatus { id, timeout } => Some((*id, *timeout)),
+            SerialCommand::PingRequest { id, timeout, .. } => Some((*id, *timeout)),
             _ => None,
+        }
+    }
+
+    pub fn command_index(&self) -> u8 {
+        match self {
+            SerialCommand::RequestSettings { .. } => 0,
+            SerialCommand::RequestMotorStatus { .. } => 1,
+            SerialCommand::RequestADRCStatus { .. } => 2,
+            SerialCommand::PingRequest { .. } => 3,
+            SerialCommand::BroadcastPositions { .. } => 4,
+            SerialCommand::HandshakeRequest {} => 5,
+            SerialCommand::HandshakeAssignment { .. } => 6,
+            SerialCommand::Init { .. } => 7,
+            SerialCommand::SaveConfigToFlash { .. } => 8,
+            SerialCommand::SetMotorConfig { .. } => 9,
+            SerialCommand::SetADRCParam { .. } => 10,
+            SerialCommand::SetEncoderCalibrationData { .. } => 11,
         }
     }
 }
