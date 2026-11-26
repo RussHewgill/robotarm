@@ -5,7 +5,7 @@ use crate::{ADRCParam, MotorId};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 // #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct SavedConfig {
-    pub id: MotorId,
+    pub motor_id: MotorId,
 
     pub motor_direction_cw: Option<bool>,
     pub motor_pole_pairs: Option<u8>,

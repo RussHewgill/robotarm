@@ -2,6 +2,7 @@ use postcard::experimental::max_size::MaxSize;
 use serde::{Deserialize, Serialize};
 
 use crate::ENCODER_CALIBRATION_CHUNK_SIZE;
+use crate::MsgID;
 use crate::types::*;
 
 // /// Data from MCU to Controller
@@ -121,64 +122,83 @@ use crate::types::*;
 pub enum SerialLogMessage {
     HandshakeResponse {
         hardware_id: u64,
+        msg_id: MsgID,
     },
     PingResponse {
-        id: MotorId,
+        motor_id: MotorId,
+        msg_id: MsgID,
     },
     MotorsConfigs {
-        id: MotorId,
+        motor_id: MotorId,
         // configs: heapless::Vec<MotorConfigValue, 16>,
         // configs: [MotorConfigValue; 16],
         configs: MotorConfigs,
+        msg_id: MsgID,
     },
     MotorStatus {
-        id: MotorId,
+        motor_id: MotorId,
         timestamp: u64,
+        msg_id: MsgID,
         position: f32,
         // velocity: Option<f32>,
         // velocity: f32,
         output_position: f32,
     },
     ADRCStatus {
-        id: MotorId,
+        motor_id: MotorId,
+        msg_id: MsgID,
         b0: f32,
         speed_factor: f32,
         observer_bandwidth: f32,
         controller_bandwidth: f32,
     },
     ADRCDebugData {
-        id: MotorId,
+        motor_id: MotorId,
         timestamp: u64,
+        msg_id: MsgID,
         vs: [f32; 2],
         state: [f32; 3],
         u: f32,
         u0: f32,
     },
     EncoderCalibrationData {
-        id: MotorId,
+        motor_id: MotorId,
+        msg_id: MsgID,
         index: usize,
         chunk: [f32; ENCODER_CALIBRATION_CHUNK_SIZE],
     },
 }
 
 impl SerialLogMessage {
-    pub fn id(&self) -> MotorId {
+    pub fn motor_id(&self) -> MotorId {
         match self {
             SerialLogMessage::HandshakeResponse { .. } => MotorId(0),
-            SerialLogMessage::PingResponse { id } => *id,
-            SerialLogMessage::MotorsConfigs { id, .. } => *id,
-            SerialLogMessage::MotorStatus { id, .. } => *id,
+            SerialLogMessage::PingResponse { motor_id: id, .. } => *id,
+            SerialLogMessage::MotorsConfigs { motor_id: id, .. } => *id,
+            SerialLogMessage::MotorStatus { motor_id: id, .. } => *id,
             // SerialLogMessage::MotorDataExtended { id, .. } => *id,
             // SerialLogMessage::DebugData { id, .. } => *id,
             // SerialLogMessage::EncoderData { id, .. } => *id,
             // SerialLogMessage::MotorPID { id, .. } => *id,
-            SerialLogMessage::ADRCStatus { id, .. } => *id,
-            SerialLogMessage::ADRCDebugData { id, .. } => *id,
+            SerialLogMessage::ADRCStatus { motor_id: id, .. } => *id,
+            SerialLogMessage::ADRCDebugData { motor_id: id, .. } => *id,
             // SerialLogMessage::FocLoopRate { id, .. } => *id,
             // SerialLogMessage::PIDDebugData { id, .. } => *id,
             // SerialLogMessage::LogData { id, .. } => *id,
-            SerialLogMessage::EncoderCalibrationData { id, .. } => *id,
+            SerialLogMessage::EncoderCalibrationData { motor_id: id, .. } => *id,
             // _ => MotorId::UNSET,
+        }
+    }
+
+    pub fn msg_id(&self) -> MsgID {
+        match self {
+            SerialLogMessage::HandshakeResponse { msg_id, .. } => *msg_id,
+            SerialLogMessage::PingResponse { msg_id, .. } => *msg_id,
+            SerialLogMessage::MotorsConfigs { msg_id, .. } => *msg_id,
+            SerialLogMessage::MotorStatus { msg_id, .. } => *msg_id,
+            SerialLogMessage::ADRCStatus { msg_id, .. } => *msg_id,
+            SerialLogMessage::ADRCDebugData { msg_id, .. } => *msg_id,
+            SerialLogMessage::EncoderCalibrationData { msg_id, .. } => *msg_id,
         }
     }
 }

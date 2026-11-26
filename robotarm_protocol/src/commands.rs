@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 // use crate::BAUD_RATE;
 use crate::ENCODER_CALIBRATION_CHUNK_SIZE;
+use crate::MsgID;
 use crate::types::*;
 
 /// Handshake:
@@ -97,47 +98,51 @@ pub enum SerialCommand {
         positions: [(MotorId, f32); 6],
     },
     HandshakeRequest {
-        //
+        msg_id: MsgID,
     },
     HandshakeAssignment {
         hardware_id: u64,
         new_id: MotorId,
     },
     PingRequest {
-        id: MotorId,
+        motor_id: MotorId,
         hardware_id: u64,
         timeout: Timeout,
+        msg_id: MsgID,
     },
     Init {
-        id: MotorId,
+        motor_id: MotorId,
     },
     SaveConfigToFlash {
-        id: MotorId,
+        motor_id: MotorId,
     },
     SetMotorConfig {
-        id: MotorId,
+        motor_id: MotorId,
         config: MotorConfigValue,
     },
     RequestSettings {
-        id: MotorId,
+        motor_id: MotorId,
+        msg_id: MsgID,
         timeout: Timeout,
     },
     /// expects a MotorData response
     RequestMotorStatus {
-        id: MotorId,
+        motor_id: MotorId,
+        msg_id: MsgID,
         timeout: Timeout,
     },
     // expects an ADRCData response
     RequestADRCStatus {
-        id: MotorId,
+        motor_id: MotorId,
+        msg_id: MsgID,
         timeout: Timeout,
     },
     SetADRCParam {
-        id: MotorId,
+        motor_id: MotorId,
         adrc_param: ADRCParam,
     },
     SetEncoderCalibrationData {
-        id: MotorId,
+        motor_id: MotorId,
         index: usize,
         chunk: [f32; ENCODER_CALIBRATION_CHUNK_SIZE],
     },
@@ -166,15 +171,15 @@ impl SerialCommand {
             SerialCommand::BroadcastPositions { .. } => MotorId::UNSET,
             SerialCommand::HandshakeRequest { .. } => MotorId::UNSET,
             SerialCommand::HandshakeAssignment { .. } => MotorId::UNSET,
-            SerialCommand::PingRequest { id, .. } => *id,
-            SerialCommand::Init { id } => *id,
-            SerialCommand::SaveConfigToFlash { id } => *id,
-            SerialCommand::SetMotorConfig { id, .. } => *id,
-            SerialCommand::RequestSettings { id, .. } => *id,
-            SerialCommand::RequestMotorStatus { id, .. } => *id,
-            SerialCommand::SetADRCParam { id, .. } => *id,
-            SerialCommand::RequestADRCStatus { id, .. } => *id,
-            SerialCommand::SetEncoderCalibrationData { id, .. } => *id,
+            SerialCommand::PingRequest { motor_id: id, .. } => *id,
+            SerialCommand::Init { motor_id: id } => *id,
+            SerialCommand::SaveConfigToFlash { motor_id: id } => *id,
+            SerialCommand::SetMotorConfig { motor_id: id, .. } => *id,
+            SerialCommand::RequestSettings { motor_id: id, .. } => *id,
+            SerialCommand::RequestMotorStatus { motor_id: id, .. } => *id,
+            SerialCommand::SetADRCParam { motor_id: id, .. } => *id,
+            SerialCommand::RequestADRCStatus { motor_id: id, .. } => *id,
+            SerialCommand::SetEncoderCalibrationData { motor_id: id, .. } => *id,
             // _ => MotorId::UNSET,
         }
     }
@@ -187,12 +192,33 @@ impl SerialCommand {
     /// FOC loop at 10-20 kHz
     /// assume one loop receive command, one to process, and one to send
     /// 3 periods, 100 - 200 us
-    pub const fn response_expected(&self) -> Option<(MotorId, Timeout)> {
+    pub const fn response_expected(&self) -> Option<(MotorId, MsgID, Timeout)> {
         match self {
-            SerialCommand::RequestSettings { id, timeout } => Some((*id, *timeout)),
-            SerialCommand::RequestMotorStatus { id, timeout } => Some((*id, *timeout)),
-            SerialCommand::RequestADRCStatus { id, timeout } => Some((*id, *timeout)),
-            SerialCommand::PingRequest { id, timeout, .. } => Some((*id, *timeout)),
+            SerialCommand::HandshakeRequest { msg_id, .. } => {
+                let _ = msg_id;
+                unimplemented!()
+            }
+            SerialCommand::RequestSettings {
+                motor_id: id,
+                msg_id,
+                timeout,
+            } => Some((*id, *msg_id, *timeout)),
+            SerialCommand::RequestMotorStatus {
+                motor_id: id,
+                msg_id,
+                timeout,
+            } => Some((*id, *msg_id, *timeout)),
+            SerialCommand::RequestADRCStatus {
+                motor_id: id,
+                msg_id,
+                timeout,
+            } => Some((*id, *msg_id, *timeout)),
+            SerialCommand::PingRequest {
+                motor_id: id,
+                msg_id,
+                timeout,
+                ..
+            } => Some((*id, *msg_id, *timeout)),
             _ => None,
         }
     }
@@ -204,7 +230,7 @@ impl SerialCommand {
             SerialCommand::RequestADRCStatus { .. } => 2,
             SerialCommand::PingRequest { .. } => 3,
             SerialCommand::BroadcastPositions { .. } => 4,
-            SerialCommand::HandshakeRequest {} => 5,
+            SerialCommand::HandshakeRequest { .. } => 5,
             SerialCommand::HandshakeAssignment { .. } => 6,
             SerialCommand::Init { .. } => 7,
             SerialCommand::SaveConfigToFlash { .. } => 8,

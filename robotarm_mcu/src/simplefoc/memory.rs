@@ -2,13 +2,13 @@ use defmt::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 
 use embassy_rp::{
-    i2c::{Async, I2c},
+    i2c::{Async, Blocking, I2c},
     peripherals::I2C1,
 };
 
 use robotarm_protocol::saved_config::SavedConfig;
 
-use crate::hardware::m24c64::M24C64;
+use crate::hardware::m24c64::{M24C64, M24C64Error};
 
 const VERSION: u32 = 1;
 const MAGIC_BYTES: [u8; 4] = [0xd2, 0xc9, 0x99, 0xb3];
@@ -16,7 +16,8 @@ pub const EEPROM_DATA_LEN: usize = 32 * 10; // 320
 
 pub struct MemoryController {
     // eeprom: M24C64<I2C>,
-    eeprom: M24C64<I2c<'static, I2C1, Async>>,
+    // eeprom: M24C64<I2c<'static, I2C1, Async>>,
+    eeprom: M24C64<I2c<'static, I2C1, Blocking>>,
     address_id: usize,
     address_a: usize,
     address_b: usize,
@@ -24,7 +25,7 @@ pub struct MemoryController {
 }
 
 impl MemoryController {
-    pub fn new(eeprom: M24C64<I2c<'static, I2C1, Async>>) -> Self {
+    pub fn new(eeprom: M24C64<I2c<'static, I2C1, Blocking>>) -> Self {
         Self {
             eeprom,
             address_id: 0x000,
@@ -36,6 +37,7 @@ impl MemoryController {
 }
 
 /// async
+#[cfg(feature = "nope")]
 impl MemoryController {
     pub async fn save_id(&mut self, id: u8) -> Result<(), ()> {
         if let Err(e) = self.eeprom.write(self.address_id, &[id]).await {
@@ -217,6 +219,29 @@ impl MemoryController {
             Ok(config) => return Some(config),
             Err(_) => return None,
         }
+    }
+}
+
+/// blocking
+impl MemoryController {
+    pub fn save_id(&mut self, id: u8) -> Result<(), M24C64Error> {
+        unimplemented!()
+    }
+
+    pub fn load_id(&mut self) -> Result<u8, M24C64Error> {
+        unimplemented!()
+    }
+
+    pub fn save_config(&mut self, config: &SavedConfig) -> Result<(), M24C64Error> {
+        unimplemented!()
+    }
+
+    fn choose_write_slot(&mut self) -> Result<Slot, M24C64Error> {
+        unimplemented!()
+    }
+
+    pub fn load_config(&mut self) -> Result<SavedConfig, M24C64Error> {
+        unimplemented!()
     }
 }
 

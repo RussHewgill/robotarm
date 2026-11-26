@@ -37,7 +37,7 @@ fn panic(info: &PanicInfo) -> ! {
         defmt::error!("{}", defmt::Display2Format(info));
     }
 
-    ws2812_panic_red();
+    // ws2812_panic_red();
 
     // TODO: loop, hard fault, or other?
     // hard_fault();

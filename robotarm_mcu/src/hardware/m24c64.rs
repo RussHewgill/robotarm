@@ -1,6 +1,6 @@
 use defmt::{debug, error, info, warn};
 
-use embassy_time::Timer;
+use embassy_time::{Duration, Timer};
 use embedded_hal_async::i2c::I2c;
 
 // https://github.com/Christopher-06/m24c64-driver/blob/master/src/
@@ -149,6 +149,105 @@ impl<I2C: embedded_hal_async::i2c::I2c> M24C64<I2C> {
                 &mut data[(i - address)..(i - address + (32 - page_offset)).min(len)],
             )
             .await?;
+            i += 32 - page_offset;
+        }
+        Ok(())
+    }
+}
+
+// blocking
+// #[cfg(feature = "nope")]
+impl<I2C: embedded_hal::i2c::I2c> M24C64<I2C> {
+    fn write_raw_blocking(&mut self, address: usize, bytes: &[u8]) -> Result<(), M24C64Error> {
+        self.cmd_buf[0] = (address >> 8) as u8;
+        self.cmd_buf[1] = (address & 0xFF) as u8;
+        self.cmd_buf[2..(bytes.len() + 2)].copy_from_slice(bytes);
+
+        // Wait until the device is connected to the bus
+        // After a write, the EEPROM disconnects itself from the bus until it can perform the write internally,
+        // thus we have to continually poll the i2c bus for the device to be ready to receive new bytes.
+        // while self.i2c.write(self.e_addr | 0x50, &[]).is_err() { }
+
+        // Slight modification - keep track of the retries, since if we're over t_w from the datasheet, we want
+        // to report an error instead of infinitely looping.
+        let mut i = 0;
+        loop {
+            // Write the data to the EEPROM
+            let result = self
+                .i2c
+                .write(self.e_addr | 0x50, &self.cmd_buf[0..bytes.len() + 2]);
+
+            // Handle the result
+            match result {
+                Ok(_) => {
+                    // #[cfg(feature = "defmt")]
+                    // defmt::trace!(
+                    //     "[EEPROM M24C64 Unit {:b}] Writing to address {:#x} took {} tries",
+                    //     self.e_addr,
+                    //     address,
+                    //     i + 1
+                    // );
+
+                    return Ok(());
+                }
+                Err(_) if i < 10 => (),
+                Err(e) => {
+                    // #[cfg(feature = "defmt")]
+                    // defmt::error!(
+                    //     "[EEPROM M24C64 Unit {:b}] Writing to address {:#x} failed: {}",
+                    //     self.e_addr,
+                    //     address,
+                    //     e.kind()
+                    // );
+
+                    // return Err(e);
+                    return Err(M24C64Error::I2CWriteError);
+                }
+            }
+
+            i += 1;
+            // Timer::after_millis(1).await;
+            embassy_time::block_for(Duration::from_millis(1));
+        }
+    }
+
+    fn read_raw_blocking(&mut self, address: usize, bytes: &mut [u8]) -> Result<(), M24C64Error> {
+        self.cmd_buf[0] = (address >> 8) as u8;
+        self.cmd_buf[1] = (address & 0xFF) as u8;
+
+        self.i2c
+            .write_read(self.e_addr | 0x50, &self.cmd_buf[0..2], bytes)
+            .map_err(|_| M24C64Error::I2CWriteError)?;
+        Ok(())
+    }
+
+    /// Write an arbitrary number of bytes into the EEPROM, starting at `address`.
+    /// This function will automatically paginate.
+    pub fn blocking_write(&mut self, address: usize, data: &[u8]) -> Result<(), M24C64Error> {
+        // Chunk the write into pages
+        let mut i = address;
+        while i < (address + data.len()) {
+            let page_offset = i % 32;
+            self.write_raw_blocking(
+                i,
+                &data[(i - address)..(i - address + (32 - page_offset)).min(data.len())],
+            )?;
+            i += 32 - page_offset;
+        }
+        Ok(())
+    }
+
+    /// Read an arbitrary number of bytes from the EEPROM, starting at `address`.
+    pub fn blocking_read(&mut self, address: usize, bytes: &mut [u8]) -> Result<(), M24C64Error> {
+        // Chunk the read into pages
+        let len = bytes.len();
+        let mut i = address;
+        while i < (address + bytes.len()) {
+            let page_offset = i % 32;
+            self.read_raw_blocking(
+                i,
+                &mut bytes[(i - address)..(i - address + (32 - page_offset)).min(len)],
+            )?;
             i += 32 - page_offset;
         }
         Ok(())

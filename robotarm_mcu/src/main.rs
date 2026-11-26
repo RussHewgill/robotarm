@@ -11,16 +11,15 @@ mod comms;
 mod configs;
 mod hardware;
 mod init;
-mod panic;
+// mod panic;
 mod simplefoc;
 
 use defmt::{debug, error, info, trace, warn};
-use robotarm_protocol::SerialLogMessage;
+use robotarm_protocol::{SerialLogMessage, SerialPacket};
 use static_cell::StaticCell;
 
-// use rtt_target::{rprintln, rtt_init};
-// use {defmt_rtt as _, panic_probe as _};
 use defmt_rtt as _;
+use panic_probe as _;
 
 use embassy_executor::{Spawner, raw};
 use embassy_rp::{bind_interrupts, gpio::Output, pwm::SetDutyCycle};
@@ -525,132 +524,45 @@ async fn main(spawner: Spawner) {
 async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
 
-    #[cfg(feature = "nope")]
     let mut encoder = {
-        let miso = p.PIN_16;
-        // let mosi = p.PIN_19;
+        // #[cfg(feature = "nope")]
+        let spi_bus = {
+            // let miso = p.PIN_12;
+            // let mosi = p.PIN_15;
+            // let sck = p.PIN_14;
 
-        let sck = p.PIN_18;
-        let cs = p.PIN_17;
+            let miso = p.PIN_4;
+            let mosi = p.PIN_3;
+            let sck = p.PIN_2;
 
-        let mut config = embassy_rp::spi::Config::default();
-        config.frequency = 4_000_000;
-        config.polarity = embassy_rp::spi::Polarity::IdleHigh;
-        config.phase = embassy_rp::spi::Phase::CaptureOnSecondTransition;
-        // let mut spi = embassy_rp::spi::Spi::new_blocking(p.SPI0, sck, mosi, miso, config);
+            let spi = embassy_rp::spi::Spi::new(
+                p.SPI0,
+                sck,
+                mosi,
+                miso,
+                p.DMA_CH2,
+                p.DMA_CH3,
+                Irqs,
+                embassy_rp::spi::Config::default(),
+            );
 
-        let mut spi =
-            embassy_rp::spi::Spi::new_rxonly(p.SPI0, sck, miso, p.DMA_CH0, p.DMA_CH1, config);
+            // static SPI_BUS1: StaticCell<hardware::Spi1Bus> = StaticCell::new();
+            // let spi_bus = hardware::SPI_BUS1.init(embassy_sync::mutex::Mutex::new(spi));
+            let spi_bus = hardware::SPI_BUS0.init(embassy_sync::mutex::Mutex::new(spi));
 
-        // Configure CS
-        let mut cs = embassy_rp::gpio::Output::new(cs, embassy_rp::gpio::Level::Low);
+            spi_bus
+        };
 
-        // let mut buf: [u8; 4] = [0; 4];
+        let cs = embassy_rp::gpio::Output::new(p.PIN_1, embassy_rp::gpio::Level::High);
 
-        let mut encoder = crate::hardware::mt_6701_ssi::MT6701::new(spi, cs);
+        let spi_cfg = embassy_rp::spi::Config::default();
 
-        encoder
-    };
+        let mut spi_dev = embassy_embedded_hal::shared_bus::asynch::spi::SpiDeviceWithConfig::new(
+            spi_bus, cs, spi_cfg,
+        );
 
-    #[cfg(feature = "nope")]
-    let mut encoder = {
-        let miso = p.PIN_12;
-        // let mosi = p.PIN_15;
-
-        let sck = p.PIN_14;
-        let cs = p.PIN_13;
-
-        let mut config = embassy_rp::spi::Config::default();
-        config.frequency = 1_000_000;
-        config.polarity = embassy_rp::spi::Polarity::IdleHigh;
-        config.phase = embassy_rp::spi::Phase::CaptureOnSecondTransition;
-        // let mut spi = embassy_rp::spi::Spi::new_blocking(p.SPI0, sck, mosi, miso, config);
-
-        let mut spi =
-            embassy_rp::spi::Spi::new_rxonly(p.SPI1, sck, miso, p.DMA_CH2, p.DMA_CH3, config);
-
-        // Configure CS
-        let mut cs = embassy_rp::gpio::Output::new(cs, embassy_rp::gpio::Level::Low);
-
-        // let mut buf: [u8; 4] = [0; 4];
-
-        let mut encoder = crate::hardware::mt_6701_ssi::MT6701::new(spi, cs);
-
-        encoder
-    };
-
-    #[cfg(feature = "nope")]
-    let mut encoder = {
-        let miso = p.PIN_20;
-        // let mosi = p.PIN_19;
-
-        let sck = p.PIN_18;
-        // let cs = p.PIN_17;
-        let cs = p.PIN_21;
-
-        let mut config = embassy_rp::spi::Config::default();
-        config.frequency = 4_000_000;
-        config.polarity = embassy_rp::spi::Polarity::IdleHigh;
-        config.phase = embassy_rp::spi::Phase::CaptureOnSecondTransition;
-        // let mut spi = embassy_rp::spi::Spi::new_blocking(p.SPI0, sck, mosi, miso, config);
-
-        let mut spi =
-            embassy_rp::spi::Spi::new_rxonly(p.SPI0, sck, miso, p.DMA_CH0, p.DMA_CH1, Irqs, config);
-
-        // Configure CS
-        let mut cs = embassy_rp::gpio::Output::new(cs, embassy_rp::gpio::Level::Low);
-
-        // let mut buf: [u8; 4] = [0; 4];
-
-        let mut encoder = crate::hardware::mt_6701_ssi::MT6701::new(spi, cs);
-
-        encoder
-    };
-
-    // output encoder
-    #[cfg(feature = "nope")]
-    let mut encoder = {
-        let sda = p.PIN_16;
-        let scl = p.PIN_17;
-
-        let mut i2c_config = embassy_rp::i2c::Config::default();
-        // i2c_config.frequency = 50_000; // 400 kHz
-        i2c_config.frequency = 400_000; // 400 kHz
-        // i2c_config.frequency = 1_000_000; // 1 MHz
-        let mut i2c = embassy_rp::i2c::I2c::new_async(p.I2C0, scl, sda, Irqs, i2c_config);
-        // let mut i2c = embassy_rp::i2c::I2c::new_blocking(p.I2C0, scl, sda, i2c_config);
-
-        let mut encoder = crate::hardware::mt_6701::MT6701::new(i2c);
-
-        encoder
-    };
-
-    let mut encoder1 = {
-        let cs = p.PIN_21; // Z, yellow, orange
-        let miso = p.PIN_20; // SDA, brown, brown
-        let sck = p.PIN_18; // SCL, blue, red
-
-        let mut config = embassy_rp::spi::Config::default();
-        config.frequency = 4_000_000;
-
-        config.polarity = embassy_rp::spi::Polarity::IdleHigh;
-        config.phase = embassy_rp::spi::Phase::CaptureOnSecondTransition;
-        // let mut spi = embassy_rp::spi::Spi::new_blocking(p.SPI0, sck, mosi, miso, config);
-
-        let mut spi =
-            embassy_rp::spi::Spi::new_rxonly(p.SPI0, sck, miso, p.DMA_CH0, p.DMA_CH1, Irqs, config);
-
-        // Configure CS
-        let mut cs = embassy_rp::gpio::Output::new(cs, embassy_rp::gpio::Level::Low);
-
-        // let mut buf: [u8; 4] = [0; 4];
-
-        let mut encoder = crate::hardware::mt_6701_ssi::MT6701::new(spi, cs);
-
-        // let mut encoder: hardware::mt_6701_ssi::MT6701<embassy_rp::spi::Spi<'static, _, _>> =
-        //     crate::hardware::mt_6701_ssi::MT6701::new(spi, cs);
-
-        encoder
+        // crate::hardware::mt_6701_ssi::MT6701::new(spi_dev)
+        crate::hardware::mt6816::Mt6816::new(spi_dev)
     };
 
     let time_limit = 0.2;
@@ -662,10 +574,22 @@ async fn main(spawner: Spawner) {
     let mut t0 = Instant::now();
     let mut n = 0;
     let mut angle_prev = 0;
+
+    loop {
+        let Ok(angle) = encoder.read_raw_angle().await else {
+            continue;
+        };
+
+        debug!("angle: {}", angle);
+
+        Timer::after(embassy_time::Duration::from_millis(100)).await;
+    }
+
+    #[cfg(feature = "nope")]
     loop {
         // encoder1.update(Instant::now().as_micros()).await.unwrap();
         // let angle = encoder1.get_angle();
-        let angle = encoder1.read_raw_angle().await.unwrap();
+        let angle = encoder.read_raw_angle().await.unwrap();
         // let angle = encoder.read_raw_angle().await.unwrap();
 
         let t1 = Instant::now();
@@ -724,138 +648,6 @@ async fn main(spawner: Spawner) {
         let avg = sum as f32 / c as f32;
         info!("Average SSI read time: {} us", avg);
     }
-
-    #[cfg(feature = "nope")]
-    {
-        let sda = p.PIN_20;
-        let scl = p.PIN_21;
-
-        let mut i2c_config = embassy_rp::i2c::Config::default();
-        // i2c_config.frequency = 400_000;
-        i2c_config.frequency = 1_000_000;
-
-        let mut i2c = embassy_rp::i2c::I2c::new_async(p.I2C0, scl, sda, Irqs, i2c_config);
-
-        let address0 = 0b1000000;
-        let address1 = 0b1000001;
-        let mut sensor = crate::hardware::ina226::INA226::new(i2c, address0, address1);
-
-        hardware::current_sensor::CurrentSensor::init(&mut sensor)
-            .await
-            .unwrap();
-
-        let c = sensor.configuration0().await.unwrap();
-        debug!("INA226 config: {:#?}", c);
-
-        for _ in 0..5 {
-            let mut c = 0;
-            let mut sum = 0u64;
-
-            // i2c read frequency test
-            for _ in 0..1_000 {
-                // ticker.next().await;
-
-                let t0 = Instant::now();
-                // let angle = foc.encoder.read_raw_angle().await.unwrap();
-                // let angle = encoder.read_raw_angle().await.unwrap();
-                // let _ = encoder._update(t0.as_micros()).await;
-                hardware::current_sensor::CurrentSensor::get_phase_currents(&mut sensor)
-                    .await
-                    .unwrap();
-
-                let t1 = Instant::now();
-                let elapsed = t1 - t0;
-                sum += elapsed.as_micros() as u64;
-
-                c += 1;
-            }
-
-            let avg = sum as f32 / c as f32;
-            info!("Average I2C read time: {} us", avg);
-        }
-
-        #[cfg(feature = "nope")]
-        loop {
-            let b = sensor.bus_voltage_millivolts0().await.unwrap();
-            debug!("Bus 0 voltage: {} mV", b);
-
-            let c = sensor.current_amps0().await.unwrap();
-            debug!("Current 0: {} mA", c);
-
-            let b = sensor.bus_voltage_millivolts1().await.unwrap();
-            debug!("Bus 1 voltage: {} mV", b);
-
-            let c = sensor.current_amps1().await.unwrap();
-            debug!("Current 1: {} mA", c);
-
-            // Timer::after(embassy_time::Duration::from_millis(1000)).await;
-        }
-    }
-}
-
-/// ADS1256 test
-#[cfg(feature = "nope")]
-// #[embassy_executor::main]
-async fn main(spawner: Spawner) {
-    let p = embassy_rp::init(Default::default());
-
-    let miso = p.PIN_12;
-    let mosi = p.PIN_15;
-
-    let sck = p.PIN_14;
-    let cs = p.PIN_13;
-
-    let mut config = embassy_rp::spi::Config::default();
-    // config.frequency = 1_000_000;
-    config.frequency = 400_000;
-    config.polarity = embassy_rp::spi::Polarity::IdleLow;
-    config.phase = embassy_rp::spi::Phase::CaptureOnSecondTransition;
-    // let mut spi = embassy_rp::spi::Spi::new_blocking(p.SPI0, sck, mosi, miso, config);
-
-    let mut spi =
-            // embassy_rp::spi::Spi::new_rxonly(p.SPI1, sck, miso, p.DMA_CH2, p.DMA_CH3, config);
-            embassy_rp::spi::Spi::new(p.SPI1, sck, mosi, miso, p.DMA_CH2, p.DMA_CH3, config);
-
-    debug!("SPI initialized");
-
-    let cs = embassy_rp::gpio::Output::new(cs, embassy_rp::gpio::Level::Low);
-    let mut reset = embassy_rp::gpio::Output::new(p.PIN_10, embassy_rp::gpio::Level::Low);
-    let data_ready_pin = embassy_rp::gpio::Input::new(p.PIN_9, embassy_rp::gpio::Pull::Up);
-
-    let config = crate::hardware::ads1256::Config {
-        gain: crate::hardware::ads1256::PGA::Gain64,
-        sampling_rate: crate::hardware::ads1256::SamplingRate::Sps10,
-    };
-
-    let mut sensor = crate::hardware::ads1256::ADS1256::new(spi, cs, reset, data_ready_pin, config);
-
-    // sensor.test_init().await.unwrap();
-    sensor.init().await.unwrap();
-    debug!("ADS1256 initialized");
-
-    loop {
-        let data = sensor
-            .read_channel(
-                hardware::ads1256::Channel::AIN0,
-                hardware::ads1256::Channel::AIN1,
-            )
-            .await
-            .unwrap();
-        // sensor.test_read().await.unwrap();
-
-        debug!("Read data: {}", data);
-
-        // Timer::after_millis(1000).await;
-
-        // debug!("Setting low");
-        // reset.set_low();
-        // Timer::after_millis(1).await;
-        // debug!("Setting high");
-        // reset.set_high();
-        // Timer::after_millis(1).await;
-    }
-
-    //
 }
 
 /// INA240 test
@@ -887,62 +679,6 @@ async fn main(spawner: Spawner) {
 
         Timer::after_millis(100).await;
         //
-    }
-
-    //
-}
-
-/// INA226 test
-#[cfg(feature = "nope")]
-// #[embassy_executor::main]
-async fn main(spawner: Spawner) {
-    let p = embassy_rp::init(Default::default());
-
-    use hardware::current_sensor::CurrentSensor;
-
-    // let sda = p.PIN_16;
-    // let scl = p.PIN_17;
-
-    // let mut i2c_config = embassy_rp::i2c::Config::default();
-    // i2c_config.frequency = 1_000_000;
-
-    // let mut i2c = embassy_rp::i2c::I2c::new_async(p.I2C0, scl, sda, Irqs, i2c_config);
-
-    // let address0 = 0b1000000;
-    // let address1 = 0b1000001;
-
-    // #[cfg(feature = "nope")]
-    let mut current_sensor = {
-        let sda = p.PIN_16;
-        let scl = p.PIN_17;
-
-        let mut i2c_config = embassy_rp::i2c::Config::default();
-        i2c_config.frequency = 1_000_000;
-
-        let mut i2c = embassy_rp::i2c::I2c::new_async(p.I2C0, scl, sda, Irqs, i2c_config);
-
-        let address0 = 0b1000000;
-        let address1 = 0b1000001;
-        crate::hardware::ina226::INA226::new(i2c, address0, address1)
-    };
-
-    current_sensor.init().await.unwrap();
-
-    // #[cfg(feature = "nope")]
-    loop {
-        let currents = current_sensor.get_phase_currents().await.unwrap();
-
-        match currents {
-            simplefoc::types::PhaseCurrents::Two { a, b } => {
-                debug!("Current 0: {} mA", a);
-                debug!("Current 1: {} mA", b);
-            }
-            _ => {
-                error!("Failed to read currents");
-            }
-        }
-
-        Timer::after_millis(100).await;
     }
 
     //
@@ -1591,118 +1327,9 @@ async fn main(spawner: Spawner) {
     //
 }
 
-// PIO Test
-#[cfg(feature = "nope")]
-// #[embassy_executor::main]
-async fn main(spawner: Spawner) {
-    // use embassy_rp::pac;
-
-    let p = embassy_rp::init(Default::default());
-
-    let cs = p.PIN_21; // Z, yellow, orange
-    let miso = p.PIN_20; // SDA, brown, brown
-    let sck = p.PIN_18; // SCL, blue, red
-
-    let mosi = p.PIN_15;
-
-    let embassy_rp::pio::Pio {
-        mut common, sm0, ..
-    } = embassy_rp::pio::Pio::new(p.PIO0, Irqs);
-
-    let mut config = embassy_rp::spi::Config::default();
-    config.frequency = 4_000_000;
-
-    config.polarity = embassy_rp::spi::Polarity::IdleHigh;
-    config.phase = embassy_rp::spi::Phase::CaptureOnSecondTransition;
-
-    // let mut spi = embassy_rp::pio_programs::spi::Spi::new(
-    //     &mut common,
-    //     sm0,
-    //     sck,
-    //     mosi,
-    //     miso,
-    //     p.DMA_CH0,
-    //     p.DMA_CH1,
-    //     Irqs,
-    //     config,
-    // );
-
-    let mut spi = crate::hardware::pio_ssi::Spi::new(
-        &mut common,
-        sm0,
-        sck,
-        mosi,
-        miso,
-        p.DMA_CH0,
-        p.DMA_CH1,
-        Irqs,
-        config,
-    );
-
-    // let mut spi =
-    //     embassy_rp::spi::Spi::new_rxonly(p.SPI0, sck, miso, p.DMA_CH0, p.DMA_CH1, Irqs, config);
-
-    let mut cs = embassy_rp::gpio::Output::new(cs, embassy_rp::gpio::Level::Low);
-
-    let mut buf = [0u8; 4];
-
-    let mut t0 = Instant::now();
-    let mut c = 0;
-    let interval = embassy_time::Duration::from_millis(500);
-    let mut max_time = t0 + interval;
-
-    let mut sum_angle = 0.0;
-
-    loop {
-        {
-            cs.set_low();
-
-            spi.read(&mut buf).await.unwrap();
-            cs.set_high();
-        }
-
-        let xs = [buf[0], buf[1]];
-        let raw_angle = (u16::from_be_bytes(xs) >> 1) & 0x3FFF;
-
-        let angle = (raw_angle as f32 / 16384_f32) * simplefoc::types::_2PI;
-
-        // debug!("Raw angle: {}, Angle: {}", raw_angle, angle);
-
-        sum_angle = sum_angle + angle;
-
-        let t1 = Instant::now();
-
-        if t1 > max_time {
-            let elapsed = t1 - t0;
-            let freq = c as f32 / (elapsed.as_micros() as f32 * 1e-6);
-
-            debug!("Raw angle: {}, Angle: {}", raw_angle, angle);
-            debug!("Sum angle: {}", sum_angle);
-
-            info!(
-                "Elapsed: {}s, Cycles: {}, Freq: {}Hz",
-                elapsed.as_millis() as f32 * 1e-3,
-                c,
-                freq
-            );
-            t0 = t1;
-            c = 0;
-            max_time = t1 + interval;
-        } else {
-            c += 1;
-        }
-
-        // Timer::after_millis(200).await;
-    }
-
-    //
-}
-
 // shared spi test
 #[cfg(feature = "nope")]
 // #[embassy_executor::main]
-// #[cortex_m_rt::entry]
-// fn main() -> ! {
 async fn main(spawner: Spawner) {
     // use embassy_rp::pac;
 
@@ -2105,18 +1732,16 @@ async fn main(spawner: Spawner) {
 }
 
 // RS485 comms test
-// #[cfg(feature = "nope")]
-// #[embassy_executor::main]
-// async fn main(spawner: Spawner) {
-#[cortex_m_rt::entry]
+#[cfg(feature = "nope")]
+// #[cortex_m_rt::entry]
 fn main() -> ! {
     let p = embassy_rp::init(Default::default());
 
     debug!("RS485 comms test started");
 
-    let pin_tx = p.PIN_28; // purple
-    let pin_rx = p.PIN_21; // blue
-    let pin_de = p.PIN_22; // grey
+    let pin_tx = p.PIN_0;
+    let pin_rx = p.PIN_5;
+    let pin_de = p.PIN_28;
 
     let mut config = embassy_rp::uart::Config::default();
     // config.baudrate = 9600;
@@ -2137,16 +1762,55 @@ fn main() -> ! {
 
     let logger = comms::logger::CommsLogger::new();
 
+    #[cfg(feature = "nope")]
+    loop {
+        match rs485.receive().await {
+            Ok(byte) => {
+                debug!("Received byte: {:02x}", byte);
+            }
+            Err(e) => {
+                error!("Failed to receive RS485 byte: {:?}", e);
+            }
+        }
+
+        // let mut buf = [0u8];
+        // match uart_rx.read(&mut buf).await {
+        //     Ok(_) => {
+        //         debug!("Received byte: {:02x}", buf[0]);
+        //     }
+        //     Err(e) => {
+        //         error!("Failed to read UART byte: {:?}", e);
+        //     }
+        // }
+    }
+
+    // let mut n = 0;
+    #[cfg(feature = "nope")]
+    loop {
+        debug!("Sending, n = {}", n);
+        match rs485.send(&[n]).await {
+            Ok(_) => {}
+            Err(e) => {
+                error!("Failed to send RS485 byte: {:?}", e);
+            }
+        }
+        n += 1;
+
+        Timer::after_millis(1000).await;
+    }
+
+    // let mut x = 0;
     // loop {
-    //     // rs485.
-    //     match rs485.receive().await {
-    //         Ok(byte) => {
-    //             debug!("Received byte: {:02x}", byte);
-    //         }
-    //         Err(e) => {
-    //             error!("Failed to receive RS485 byte: {:?}", e);
-    //         }
+    //     let msg = SerialPacket::LogMessage(SerialLogMessage::PingResponse {
+    //         id: robotarm_protocol::MotorId(x),
+    //     });
+    //     let mut buf = [0u8; 256];
+    //     let len = robotarm_protocol::serialize(msg, &mut buf).unwrap();
+    //     if let Err(e) = rs485.send(&buf[..len]).await {
+    //         error!("Failed to send RS485 byte: {:?}", e);
     //     }
+    //     x += 1;
+    //     Timer::after_millis(1000).await;
     // }
 
     // #[cfg(feature = "nope")]
@@ -2519,76 +2183,56 @@ async fn main(spawner: Spawner) {
     const VERSION: u32 = 1;
     const MAGIC_BYTES: [u8; 4] = [0xd2, 0xc9, 0x99, 0xb3];
 
-    // let mut buf = heapless::Vec::<u8, { 10 * 32 }>::new();
+    let sda = p.PIN_6;
+    let scl = p.PIN_7;
+    let mut config = embassy_rp::i2c::Config::default();
+    config.frequency = 400_000;
+    // let mut i2c = embassy_rp::i2c::I2c::new_async(p.I2C1, scl, sda, Irqs, config);
+    let mut i2c = embassy_rp::i2c::I2c::new_blocking(p.I2C1, scl, sda, config);
 
-    // let data = [0u8, 2, 3, 4, 5, 6, 7];
+    let addr = 0x50;
 
-    // let counter = 3u32;
+    let mut eeprom = hardware::m24c64::M24C64::new(i2c, addr);
 
-    // buf.extend_from_slice(&MAGIC_BYTES).unwrap();
-    // buf.extend_from_slice(&VERSION.to_le_bytes()).unwrap();
-    // buf.extend_from_slice(&counter.to_le_bytes()).unwrap();
-    // buf.extend_from_slice(&(data.len() as u32).to_le_bytes())
-    //     .unwrap();
-    // buf.extend_from_slice(&data).unwrap();
+    // let mut memory = crate::simplefoc::memory::MemoryController::new(eeprom);
 
-    // let crc = crc32fast::hash(&buf);
-    // buf.extend_from_slice(&crc.to_le_bytes()).unwrap();
+    #[cfg(feature = "nope")]
+    let mut config = robotarm_protocol::saved_config::SavedConfig {
+        motor_id: robotarm_protocol::MotorId(0),
 
-    // let sda = p.PIN_6;
-    // let scl = p.PIN_7;
+        motor_direction_cw: None,
+        motor_pole_pairs: Some(11),
+        motor_phase_resistance: Some(2.8),
+        motor_kv: Some(100.),
+        motor_zero_electrical_angle: None,
+        motor_voltage_limit: 4.0,
 
-    // let mut i2c_config = embassy_rp::i2c::Config::default();
-    // i2c_config.frequency = 400_000; // 400 kHz
-    // // i2c_config.frequency = 1_000_000; // 1 MHz
-    // let mut i2c = embassy_rp::i2c::I2c::new_async(p.I2C1, scl, sda, Irqs, i2c_config);
-    // // let mut i2c = embassy_rp::i2c::I2c::new_blocking(p.I2C0, scl, sda, i2c_config);
+        encoder_calibration: None,
 
-    // let addr = 0x00; // TODO
-    // let mut eeprom = crate::hardware::m24c64::M24C64::new(i2c, addr);
-
-    //
-}
-
-// CRC32 test
-#[cfg(feature = "nope")]
-// #[embassy_executor::main]
-async fn main(spawner: Spawner) {
-    let p = embassy_rp::init(Default::default());
-
-    debug!("Starting CRC32 test");
-
-    // let mut buf = [0u8, 1, 2, 3, 4];
-
-    // loop {
-    //     buf[0] += 1;
-    //     let crc = robotarm_protocol::CRC.checksum(&buf);
-    //     debug!("CRC32: {:08x}", crc);
-    //     Timer::after_millis(500).await;
-    // }
-
-    use postcard::experimental::max_size::MaxSize;
-    let msg_size = robotarm_protocol::SerialLogMessage::POSTCARD_MAX_SIZE;
-    let cmd_size = robotarm_protocol::SerialCommand::POSTCARD_MAX_SIZE;
-
-    debug!("SerialLogMessage max size: {}", msg_size);
-    debug!("SerialCommand max size: {}", cmd_size);
-
-    let msg = SerialLogMessage::MotorData {
-        id: robotarm_protocol::MotorId(0),
-        timestamp: 0,
-        position: 0.,
-        velocity: Some(0.),
+        adrc: None,
     };
 
-    let msg_size = postcard::experimental::serialized_size(&msg).unwrap();
-    debug!("Serialized SerialLogMessage size: {}", msg_size);
+    // memory.save_config(&config).await;
 
-    let adrc_size = robotarm_protocol::types::ADRCParam::POSTCARD_MAX_SIZE;
-    debug!("ADRCSettings max size: {}", adrc_size);
+    // let config = memory.load_config().await.unwrap();
 
-    let size = Option::<f32>::POSTCARD_MAX_SIZE;
-    debug!("max size: {}", size);
+    // debug!("Loaded config");
+
+    let buf0 = [1u8, 2, 3, 4, 5, 6];
+
+    if let Err(e) = eeprom.blocking_write(0, &buf0) {
+        debug!("Failed to write to EEPROM: {:?}", e);
+    }
+
+    Timer::after_millis(100).await;
+
+    let mut buf1 = [0u8; 6];
+
+    if let Err(e) = eeprom.blocking_read(0, &mut buf1) {
+        debug!("Failed to read from EEPROM: {:?}", e);
+    } else {
+        debug!("Read from EEPROM: {:?}", buf1);
+    }
 
     //
 }
@@ -2605,6 +2249,7 @@ async fn main(spawner: Spawner) {
 
     let mut led0 = Output::new(p.PIN_25, embassy_rp::gpio::Level::Low);
 
+    #[cfg(feature = "nope")]
     for _ in 0..2 {
         led0.set_low();
         Timer::after_millis(300).await;
@@ -2612,24 +2257,31 @@ async fn main(spawner: Spawner) {
         Timer::after_millis(300).await;
     }
 
-    Timer::after_millis(1000).await;
+    // loop {
+    //     led0.set_low();
+    //     Timer::after_millis(300).await;
+    //     led0.set_high();
+    //     Timer::after_millis(300).await;
+    // }
 
-    let embassy_rp::pio::Pio {
-        mut common, sm0, ..
-    } = embassy_rp::pio::Pio::new(p.PIO0, Irqs);
+    // Timer::after_millis(1000).await;
 
-    let mut leds =
-        crate::hardware::rgb_led::StatusLEDs::new(led0, common, sm0, p.DMA_CH0, p.PIN_22);
+    // let embassy_rp::pio::Pio {
+    //     mut common, sm0, ..
+    // } = embassy_rp::pio::Pio::new(p.PIO0, Irqs);
 
-    let mut led_pwr = Output::new(p.PIN_23, embassy_rp::gpio::Level::Low);
-    led_pwr.set_high();
+    // let mut leds =
+    //     crate::hardware::rgb_led::StatusLEDs::new(led0, common, sm0, p.DMA_CH0, p.PIN_22);
 
-    leds.set_color(smart_leds::RGB8 { r: 0, g: 0, b: 255 })
-        .await;
+    // let mut led_pwr = Output::new(p.PIN_23, embassy_rp::gpio::Level::Low);
+    // led_pwr.set_high();
 
-    Timer::after_millis(1000).await;
+    // leds.set_color(smart_leds::RGB8 { r: 0, g: 0, b: 255 })
+    //     .await;
 
-    // #[cfg(feature = "nope")]
+    // Timer::after_millis(1000).await;
+
+    #[cfg(feature = "nope")]
     {
         let pin = 22;
         let pin_pwr = 23;
@@ -2741,6 +2393,8 @@ async fn main(spawner: Spawner) {
         //
     }
 
+    panic!("Test panic");
+
     //
 }
 
@@ -2781,18 +2435,21 @@ async fn main(spawner: Spawner) {
         (wheel_pos * 3, 255 - wheel_pos * 3, 0).into()
     }
 
-    let mut led0 = Output::new(p.PIN_25, embassy_rp::gpio::Level::Low);
-    led0.set_high();
+    // let mut led1 = Output::new(p.PIN_25, embassy_rp::gpio::Level::Low);
+    // led1.set_high();
     // Timer::after_millis(1000).await;
-    // led0.set_low();
+    // led1.set_low();
+
+    let mut led_pwr = Output::new(p.PIN_23, embassy_rp::gpio::Level::Low);
+    led_pwr.set_high();
 
     let mut ticker = Ticker::every(embassy_time::Duration::from_millis(10));
     loop {
         for j in 0..(256 * 5) {
-            debug!("New Colors:");
+            // debug!("New Colors:");
             for i in 0..1 {
                 data[i] = wheel((((i * 256) as u16 / 1 as u16 + j as u16) & 255) as u8);
-                debug!("R: {} G: {} B: {}", data[i].r, data[i].g, data[i].b);
+                // debug!("R: {} G: {} B: {}", data[i].r, data[i].g, data[i].b);
             }
             ws2812.write(&data).await;
 
@@ -2809,21 +2466,21 @@ async fn main(spawner: Spawner) {
 fn main() -> ! {
     let p = embassy_rp::init(Default::default());
 
-    // read config from EEPROM
-    {
+    let memory = {
         let sda = p.PIN_6;
         let scl = p.PIN_7;
         let mut config = embassy_rp::i2c::Config::default();
         config.frequency = 400_000;
-        let mut i2c = embassy_rp::i2c::I2c::new_async(p.I2C1, scl, sda, Irqs, config);
+        // let mut i2c = embassy_rp::i2c::I2c::new_async(p.I2C1, scl, sda, Irqs, config);
+        let mut i2c = embassy_rp::i2c::I2c::new_blocking(p.I2C1, scl, sda, config);
 
         let addr = 0x50;
         let mut memory = crate::simplefoc::memory::MemoryController::new(
             hardware::m24c64::M24C64::new(i2c, addr),
         );
 
-        //
-    }
+        memory
+    };
 
     // #[cfg(feature = "nope")]
     let spi_bus1 = {
@@ -2942,16 +2599,42 @@ fn main() -> ! {
         move || {
             let executor1 = init::EXECUTOR1.init(embassy_executor::Executor::new());
             executor1.run(|spawner| {
-                // crate::comms::max485::init_rs485_logger(&spawner, max485);
+                let rs485 = {
+                    let pin_tx = p.PIN_0;
+                    let pin_rx = p.PIN_5;
+                    let pin_de = p.PIN_28;
+
+                    let mut config = embassy_rp::uart::Config::default();
+                    // config.baudrate = 9600;
+                    // config.baudrate = 115_200;
+                    // config.baudrate = 921_600;
+                    // config.baudrate = 921_600 * 2;
+                    config.baudrate = robotarm_protocol::BAUD_RATE as u32;
+
+                    let mut pin_de =
+                        embassy_rp::gpio::Output::new(pin_de, embassy_rp::gpio::Level::Low);
+
+                    let mut uart_tx =
+                        embassy_rp::uart::UartTx::new(p.UART0, pin_tx, p.DMA_CH0, Irqs, config);
+                    let mut uart_rx =
+                        embassy_rp::uart::UartRx::new(p.UART1, pin_rx, Irqs, p.DMA_CH1, config);
+
+                    let mut rs485 = crate::hardware::sp3485::Sp3485::new(uart_rx, uart_tx, pin_de);
+
+                    rs485
+                };
+
+                let cmd_tx = crate::comms::CMD_CHAN0.sender();
+                let log_rx = crate::comms::LOG_CHAN.receiver();
+
+                spawner
+                    .spawn(crate::comms::rs485::rs485_logger_task(rs485, cmd_tx, log_rx).unwrap());
             });
         },
     );
 
     let executor0 = init::EXECUTOR0.init(embassy_executor::Executor::new());
     executor0.run(|spawner| {
-
-        // // TODO: check if it's better to run the comms on the other core
-        // crate::comms::usb_raw::usb_init(&spawner, driver);
 
         // spawner.spawn(crate::init::core0_task(spawner, pre_foc).unwrap());
     });

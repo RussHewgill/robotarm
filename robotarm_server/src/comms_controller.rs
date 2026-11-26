@@ -4,7 +4,7 @@ use tracing::{debug, error, info, trace, warn};
 use std::collections::HashMap;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
-use robotarm_protocol::{MotorId, SerialCommand, SerialLogMessage};
+use robotarm_protocol::{MotorId, MsgID, SerialCommand, SerialLogMessage};
 
 pub struct CommsController {
     pub rx_command: UnboundedReceiver<SerialCommand>,
@@ -13,6 +13,7 @@ pub struct CommsController {
     pub tx_msg: tokio::sync::broadcast::Sender<SerialLogMessage>,
     // pub rx_msg: tokio::sync::broadcast::S<SerialLogMessage>,
     timeouts: HashMap<u8, Option<robotarm_protocol::Timeout>>,
+    // msg_id_counter: MsgID,
 }
 
 impl CommsController {
@@ -26,6 +27,7 @@ impl CommsController {
             tx_command,
             tx_msg,
             timeouts: HashMap::new(),
+            // msg_id_counter: 0,
         }
     }
 
@@ -91,11 +93,13 @@ impl CommsController {
         } else {
             let response = match cmd {
                 SerialCommand::PingRequest { .. } => SerialLogMessage::PingResponse {
-                    id: MotorId(u8::MAX),
+                    motor_id: MotorId(u8::MAX),
+                    msg_id: MsgID::MAX,
                 },
                 SerialCommand::RequestMotorStatus { .. } => SerialLogMessage::MotorStatus {
-                    id: MotorId(u8::MAX),
+                    motor_id: MotorId(u8::MAX),
                     timestamp: u64::MAX,
+                    msg_id: MsgID::MAX,
                     position: 0.,
                     output_position: 0.,
                 },
@@ -113,7 +117,8 @@ impl CommsController {
                             .unwrap();
                     }
                     SerialLogMessage::MotorsConfigs {
-                        id: MotorId(u8::MAX),
+                        motor_id: MotorId(u8::MAX),
+                        msg_id: MsgID::MAX,
                         configs,
                     }
                 }

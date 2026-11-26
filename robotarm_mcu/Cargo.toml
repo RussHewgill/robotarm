@@ -37,7 +37,7 @@ embassy-executor = { version = "0.10.0", features = [
     "defmt",
     "nightly",
 ] }
-# panic-probe = { version = "1.0", features = ["print-defmt"] }
+panic-probe = { version = "1.0", features = ["print-defmt"] }
 embassy-time = { version = "0.5.0" }
 embassy-rp = { version = "0.10.0", features = [
     "defmt",

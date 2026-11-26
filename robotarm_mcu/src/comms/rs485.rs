@@ -4,11 +4,11 @@ use embassy_time::{Instant, Timer};
 use postcard::accumulator::FeedResult;
 
 use crate::comms::{CommsMutex, logger::CommsLogger};
-use robotarm_protocol::{MotorId, SerialCommand, SerialLogMessage, SerialPacket};
+use robotarm_protocol::{MotorId, MsgID, SerialCommand, SerialLogMessage, SerialPacket};
 
 enum CommsState {
     RxOnly,
-    Responding(Instant, Instant),
+    Responding(MsgID, Instant, Instant),
 }
 
 pub struct Rs485Comms {
@@ -33,14 +33,14 @@ impl Rs485Comms {
             CommsState::RxOnly => {
                 self.listen().await;
             }
-            CommsState::Responding(t0, timeout) => {
+            CommsState::Responding(msg_id, t0, timeout) => {
                 // debug!("Responding");
-                self.respond(t0, timeout).await;
+                self.respond(msg_id, t0, timeout).await;
             }
         }
     }
 
-    async fn respond(&mut self, t0: Instant, instant: Instant) {
+    async fn respond(&mut self, msg_id: MsgID, t0: Instant, instant: Instant) {
         loop {
             if Instant::now() >= instant {
                 warn!("Response time elapsed, switching to RxOnly");
@@ -50,6 +50,13 @@ impl Rs485Comms {
 
             match self.log_rx.try_receive() {
                 Ok(msg) => {
+                    let msg_id2 = msg.msg_id();
+
+                    if msg_id2 != msg_id {
+                        warn!("Received unexpected log message: {:?}", msg_id2);
+                        continue;
+                    }
+
                     match robotarm_protocol::serialize(
                         SerialPacket::LogMessage(msg),
                         &mut self.send_buf,
@@ -150,22 +157,29 @@ impl Rs485Comms {
                     return None;
                 }
 
-                if let Some((id, timeout)) = cmd.response_expected() {
+                if let Some((id, msg_id, timeout)) = cmd.response_expected() {
                     // debug!("timeout for server: {}", timeout_server);
                     // debug!("timeout for motor:  {}", timeout_motor);
                     debug!("Setting timeout for response: {}", timeout);
                     let now = Instant::now();
                     self.state = CommsState::Responding(
+                        msg_id,
                         now,
                         now + embassy_time::Duration::from_micros(timeout as u64),
                     );
                 }
 
                 match cmd {
-                    SerialCommand::PingRequest { id, .. } => {
+                    SerialCommand::PingRequest {
+                        motor_id, msg_id, ..
+                    } => {
                         crate::comms::LOG_CHAN
-                            .send(robotarm_protocol::SerialLogMessage::PingResponse { id })
+                            .send(robotarm_protocol::SerialLogMessage::PingResponse {
+                                motor_id,
+                                msg_id,
+                            })
                             .await;
+                        self.state = CommsState::RxOnly;
                         return Some(());
                     }
                     _ => {}
@@ -209,28 +223,34 @@ pub async fn rs485_test_response_task(mut logger: CommsLogger) -> ! {
     let freq = 10_000;
     // let mut ticker = embassy_time::Ticker::every(embassy_time::Duration::from_hz(freq));
 
-    let mut queued = false;
+    let mut queued = None;
     let mut t0 = Instant::now().as_micros() as u64;
 
     loop {
-        if queued {
+        if let Some(msg_id) = queued {
             // let t_us = Instant::now().as_micros() as u64;
             let msg = robotarm_protocol::SerialLogMessage::MotorStatus {
-                id: MotorId(0),
+                motor_id: MotorId(0),
                 // timestamp: t_us,
                 timestamp: t0,
+                msg_id,
                 position: 0.,
                 output_position: 0.,
             };
             logger.send_log_msg(msg);
 
-            queued = false;
+            queued = None;
         } else {
             match logger.recv() {
                 Ok(cmd) => {
                     // debug!("Received Command: {:?}", msg);
-                    queued = true;
+                    // queued = Some(cmd.msg_id());
+                    let msg_id = match cmd.response_expected() {
+                        Some((_, msg_id, _)) => Some(msg_id),
+                        _ => None,
+                    };
                     t0 = Instant::now().as_micros() as u64;
+                    queued = msg_id;
                 }
                 Err(e) => {
                     // error!("Failed to receive log message");
@@ -253,29 +273,26 @@ pub async fn rs485_logger_task(
         robotarm_protocol::SerialLogMessage,
         5,
     >,
-    motor_id: MotorId,
+    // motor_id: MotorId,
 ) -> ! {
-    let mut comms = Rs485Comms {
-        state: CommsState::RxOnly,
-        rs485,
-        cmd_tx,
-        log_rx,
-        motor_id,
-        accum: postcard::accumulator::CobsAccumulator::<512>::new(),
-        send_buf: [0u8; 256],
-    };
+    // let mut motor_id = None;
 
-    // let mut packet = [0x04u8, 0x06, 0x01, 0x03, 0x01, 0x03, 0x01, 0x0f, 0x00];
+    // let mut comms = Rs485Comms {
+    //     state: CommsState::RxOnly,
+    //     rs485,
+    //     cmd_tx,
+    //     log_rx,
+    //     motor_id,
+    //     accum: postcard::accumulator::CobsAccumulator::<512>::new(),
+    //     send_buf: [0u8; 256],
+    // };
 
-    // let res: Result<heapless::Vec<u8, 128>, _> = postcard::from_bytes_cobs(&mut packet[..]);
-
-    // for byte in packet {
-    //     comms.feed_accum(byte).await;
-    // }
-
+    #[cfg(feature = "nope")]
     loop {
         comms.run().await;
     }
+
+    loop {}
 }
 
 // #[embassy_executor::task]

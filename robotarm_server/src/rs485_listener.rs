@@ -1,10 +1,15 @@
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use serial2::SerialPort;
 use tracing::{debug, error, info, trace, warn};
 
 use bytes::{Buf, BytesMut};
+use nix::{poll::PollFlags, unistd::read};
 use postcard::accumulator::FeedResult;
-use std::time::{Duration, Instant};
+use serial2::SerialPort;
+use std::{
+    io,
+    os::fd::{AsFd, AsRawFd},
+    time::{Duration, Instant},
+};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 // use serialport::SerialPort;
@@ -15,11 +20,11 @@ use tokio::sync::mpsc::UnboundedReceiver;
 // };
 // use tokio_serial::SerialPortBuilderExt;
 
-use robotarm_protocol::{MotorId, SerialCommand, SerialLogMessage, SerialPacket};
+use robotarm_protocol::{MotorId, MsgID, SerialCommand, SerialLogMessage, SerialPacket};
 
 enum Rs485State {
     Idle,
-    WaitingForResponse(MotorId, Instant, Instant),
+    WaitingForResponse(MotorId, MsgID, Instant, Instant),
 }
 
 pub struct Rs485Listener {
@@ -37,6 +42,8 @@ pub struct Rs485Listener {
     accum: postcard::accumulator::CobsAccumulator<1024>,
 
     state: Rs485State,
+
+    msg_id_counter: MsgID,
 }
 
 impl Rs485Listener {
@@ -51,6 +58,15 @@ impl Rs485Listener {
         baud_rate: u32,
     ) {
         std::thread::spawn(move || {
+            // unsafe {
+            //     // Prevent page-fault stalls
+            //     libc::mlockall(libc::MCL_CURRENT | libc::MCL_FUTURE);
+
+            //     // Set SCHED_FIFO priority 85
+            //     let param = libc::sched_param { sched_priority: 85 };
+            //     libc::sched_setscheduler(0, libc::SCHED_FIFO, &param);
+            // }
+
             let mut listener = Self {
                 rx_command,
                 tx_msg,
@@ -60,6 +76,7 @@ impl Rs485Listener {
                 raw_buf: [0; 1024],
                 accum: postcard::accumulator::CobsAccumulator::new(),
                 state: Rs485State::Idle,
+                msg_id_counter: 0,
             };
 
             loop {
@@ -88,13 +105,19 @@ impl Rs485Listener {
                     // debug!("Listening");
                     self._listen(&mut port)?;
                 }
-                Rs485State::WaitingForResponse(id, t0, timeout) => {
+                Rs485State::WaitingForResponse(id, msg_id, t0, timeout) => {
                     if Instant::now() > timeout {
-                        warn!("Response timeout for motor {:?}", id);
+                        warn!("Response timeout for motor {:?}, msg_id {:?}", id, msg_id);
                         self.state = Rs485State::Idle;
                     } else {
                         // debug!("Waiting for response");
-                        self.receive_message(&mut port)?;
+                        // self.receive_message(&mut port, t0, timeout)?;
+                        match self.receive_message(&mut port, t0, timeout) {
+                            Ok(_) => {}
+                            Err(e) => {
+                                error!("Error receiving message: {:?}", e);
+                            }
+                        }
                     }
                 }
             }
@@ -106,23 +129,262 @@ impl Rs485Listener {
 
     fn _listen(&mut self, port: &mut SerialPort) -> Result<()> {
         if let Ok(cmd) = self.rx_command.try_recv() {
-            debug!("Received command to send on port: {:?}", cmd);
+            // debug!("Received command to send on port: {:?}", cmd);
+            debug!("Sending command");
             self.send_command(port, cmd)?;
             return Ok(());
         }
 
-        // read but ignore
-        port.read(&mut self.raw_buf)?;
+        // // read but ignore
+        // if let Err(e) = port.read(&mut self.raw_buf) {
+        //     error!("Error reading from serial port: {:?}", e);
+        // }
 
         Ok(())
     }
 
     fn send_command(&mut self, port: &mut SerialPort, cmd: SerialCommand) -> Result<()> {
-        unimplemented!()
+        let now = Instant::now();
+        let packet = robotarm_protocol::serialize_std(SerialPacket::Command(cmd))
+            .context("Failed to serialize command")?;
+
+        match port.write_all(&packet) {
+            Ok(()) => {
+                if let Some((id, msg_id, timeout)) = cmd.response_expected() {
+                    debug!(
+                        "Sent packet, setting state to WaitingForResponse with timeout {:?}",
+                        timeout
+                    );
+                    self.state = Rs485State::WaitingForResponse(
+                        id,
+                        msg_id,
+                        now,
+                        now + Duration::from_micros(timeout as u64),
+                    );
+                }
+            }
+            Err(e) => {
+                error!("Error writing to serial port: {:?}", e);
+                bail!("Error writing to serial port: {:?}", e);
+            }
+        }
+
+        // unimplemented!()
+        Ok(())
     }
 
-    fn receive_message(&mut self, port: &mut SerialPort) -> Result<()> {
-        unimplemented!()
+    fn receive_message(
+        &mut self,
+        port: &mut SerialPort,
+        t0: Instant,
+        timeout: Instant,
+    ) -> Result<()> {
+        match port.read(&mut self.raw_buf) {
+            Ok(n) => {
+                // debug!("Read {} bytes", n);
+                // debug!("Read {} bytes: {:?}", n, &self.raw_buf[..n]);
+                self.bytes.extend_from_slice(&self.raw_buf[..n]);
+                match self.run_accum(n) {
+                    Ok(Some(msg)) => {
+                        // if the message ID matches the expected response ID, update the state to Idle
+                        match self.state {
+                            Rs485State::WaitingForResponse(motor_id, msg_id, t0, timeout) => {
+                                if msg.motor_id() == motor_id && msg.msg_id() == msg_id {
+                                    debug!(
+                                        "Got response, setting state to idle, actual time: {:?}",
+                                        t0.elapsed().as_micros()
+                                    );
+                                    self.state = Rs485State::Idle;
+                                } else {
+                                    warn!(
+                                        "Unexpected response: expected motor_id {:?} and msg_id {:?}, got motor_id {:?} and msg_id {:?}",
+                                        motor_id,
+                                        msg_id,
+                                        msg.motor_id(),
+                                        msg.msg_id()
+                                    );
+                                }
+                            }
+                            Rs485State::Idle => {
+                                error!("State already set to idle?");
+                                // unimplemented!()
+                                panic!()
+                            }
+                        }
+
+                        self.tx_msg.send(msg)?;
+
+                        Ok(())
+                    }
+                    Ok(None) => Ok(()),
+                    Err(e) => {
+                        // bail!("Error processing serial data: {e}");
+                        warn!("Error processing serial data: {:?}", e);
+                        Ok(())
+                    }
+                }
+            }
+            Err(e) => {
+                if e.kind() == std::io::ErrorKind::TimedOut {
+                    bail!("Serial read timed out");
+                } else if e.kind() == std::io::ErrorKind::WouldBlock {
+                    // debug!("Serial read would block");
+                    Ok(())
+                } else {
+                    bail!("Error reading from serial port: {:?}", e);
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "nope")]
+    fn receive_message(
+        &mut self,
+        port: &mut SerialPort,
+        t0: Instant,
+        timeout: Instant,
+    ) -> Result<()> {
+        loop {
+            let Some(remaining) = timeout.checked_duration_since(Instant::now()) else {
+                bail!("Timeout expired while waiting for response")
+            };
+
+            let mut pfd = nix::poll::PollFd::new(port.as_fd(), nix::poll::PollFlags::POLLIN);
+            let ts = nix::sys::time::TimeSpec::from_duration(remaining);
+
+            match nix::poll::ppoll(std::slice::from_mut(&mut pfd), Some(ts), None) {
+                Ok(0) => {
+                    error!("Timeout expired while waiting for response");
+                    bail!("Timeout expired while waiting for response");
+                }
+                Ok(_) => {}
+                Err(nix::errno::Errno::EINTR) => {
+                    warn!("ppoll interrupted by signal, retrying");
+                    continue;
+                }
+                Err(e) => bail!("Error during ppoll: {:?}", e),
+            }
+
+            if let Some(revents) = pfd.revents() {
+                if revents.intersects(PollFlags::POLLERR | PollFlags::POLLHUP | PollFlags::POLLNVAL)
+                {
+                    bail!("Serial fd error: {:?}", revents);
+                }
+            }
+
+            // Drain whatever bytes the kernel has buffered right now
+            let n = match read(port.as_fd(), &mut self.raw_buf) {
+                // Ok(0) => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "serial EOF")),
+                Ok(0) => bail!("Serial port returned EOF"),
+                Ok(n) => n,
+                Err(nix::errno::Errno::EINTR | nix::errno::Errno::EAGAIN) => continue,
+                Err(e) => bail!("Error reading from serial port: {:?}", e),
+            };
+
+            self.bytes.extend_from_slice(&self.raw_buf[..n]);
+
+            match self.run_accum(n) {
+                Ok(Some(msg)) => {
+                    // if the message ID matches the expected response ID, update the state to Idle
+                    match self.state {
+                        Rs485State::WaitingForResponse(id, t0, timeout) => {
+                            if msg.id() == id {
+                                debug!(
+                                    "Got response, setting state to idle, actual time: {:?}",
+                                    t0.elapsed().as_micros()
+                                );
+                                self.state = Rs485State::Idle;
+                                return Ok(());
+                            }
+                        }
+                        Rs485State::Idle => {
+                            error!("State already set to idle?");
+                            // unimplemented!()
+                            panic!()
+                        }
+                    }
+
+                    self.tx_msg.send(msg)?;
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    // bail!("Error processing serial data: {e}");
+                    warn!("Error processing serial data: {:?}", e);
+                    bail!("Error processing serial data: {:?}", e);
+                }
+            }
+        }
+    }
+
+    fn run_accum(&mut self, n: usize) -> Result<Option<SerialLogMessage>> {
+        // debug!("Running accumulator with {} bytes", n);
+        if n == 0 {
+            return Ok(None);
+        }
+
+        loop {
+            let len = self.bytes.len();
+
+            match self
+                .accum
+                .feed::<heapless::Vec<u8, 64>>(&mut self.bytes[..])
+            {
+                FeedResult::Success { data, remaining } => {
+                    // advance src by the number of bytes consumed and return the deserialized message
+                    let consumed = len - remaining.len();
+                    self.bytes.advance(consumed);
+                    // debug!("Received message: {:?}", data);
+
+                    let data: heapless::Vec<u8, 64> = data;
+                    let crc0 = robotarm_protocol::CRCType::from_le_bytes(
+                        data[data.len() - robotarm_protocol::CRC_SIZE..]
+                            .try_into()
+                            .context("Failed to parse CRC")?,
+                    );
+
+                    let crc1 = robotarm_protocol::CRC
+                        .checksum(&data[..data.len() - robotarm_protocol::CRC_SIZE]);
+
+                    if crc0 != crc1 {
+                        error!("CRC mismatch: expected {:08x}, got {:08x}", crc0, crc1);
+                        // return Err(anyhow!("CRC mismatch"));
+                    }
+
+                    let msg: SerialPacket =
+                        postcard::from_bytes(&data[..data.len() - robotarm_protocol::CRC_SIZE])
+                            .context("Failed to deserialize message")?;
+
+                    match msg {
+                        SerialPacket::Command(_) => {
+                            error!("server received command packet, this should never happen");
+                            return Ok(None);
+                        }
+                        SerialPacket::LogMessage(msg) => {
+                            // debug!("Deserialized message: {:?}", msg);
+                            return Ok(Some(msg));
+                        }
+                    }
+
+                    // self.tx_msg.send(data)?;
+                    // return Ok(Some(msg));
+                }
+                FeedResult::Consumed => {
+                    self.bytes.clear();
+                    return Ok(None);
+                }
+                FeedResult::OverFull(w) => {
+                    error!("Accumulator overflow");
+                    panic!("Accumulator overflow");
+                }
+                FeedResult::DeserError(w) => {
+                    error!("Deserialization error: {len}, {}", w.len());
+                    let new_len = w.len();
+                    self.bytes.advance(len - new_len);
+                    // skip the current message by advancing src until the next 0x00 byte
+                    // break;
+                }
+            }
+        }
     }
 }
 

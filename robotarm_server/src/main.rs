@@ -20,7 +20,7 @@ use tracing::{debug, error, info, trace, warn};
 use tokio::net::TcpListener;
 // use tokio_serial::SerialPortBuilderExt;
 
-use robotarm_protocol::{SerialCommand, SerialLogMessage, SerialPacket};
+use robotarm_protocol::{MsgID, SerialCommand, SerialLogMessage, SerialPacket};
 use tracing_subscriber::fmt::time;
 
 use crate::comms_controller::CommsController;
@@ -54,6 +54,19 @@ fn main() {
 async fn main() -> Result<()> {
     logging::init_logs();
 
+    // unsafe {
+    //     // Prevent page-fault stalls
+    //     libc::mlockall(libc::MCL_CURRENT | libc::MCL_FUTURE);
+    //     // Set SCHED_FIFO priority 70 (keep UART IRQ thread higher, e.g., 85)
+    //     let param = libc::sched_param { sched_priority: 70 };
+    //     libc::sched_setscheduler(0, libc::SCHED_FIFO, &param);
+    // }
+
+    // assert!(set_current_thread_priority(ThreadPriority::).is_ok());
+
+    // // Pin to an isolated core (e.g., core 3 with isolcpus=3 in cmdline.txt)
+    // core_affinity::set_for_current(core_affinity::CoreId { id: 3 });
+
     debug!("Starting RS485 test");
 
     // for port in serialport::available_ports().unwrap() {
@@ -68,11 +81,13 @@ async fn main() -> Result<()> {
     // let baud_rate = 921_600 * 2;
     let baud_rate = robotarm_protocol::BAUD_RATE;
 
-    // let (tx_command, rx_command) = tokio::sync::mpsc::unbounded_channel();
-    // let (tx_msg, rx_msg) = tokio::sync::broadcast::channel(32);
+    let (tx_command, rx_command) = tokio::sync::mpsc::unbounded_channel();
+    let (tx_msg, rx_msg) = tokio::sync::broadcast::channel(32);
 
     // let mut rs485 =
     //     crate::rs485_listener::Rs485Listener::new(rx_command, tx_msg, port.to_string(), baud_rate);
+
+    crate::rs485_listener::Rs485Listener::init(rx_command, tx_msg, port.to_string(), baud_rate);
 
     // let mut port = tokio_serial::new(port, baud_rate).open_native_async()?;
     // port.set_exclusive(false)
@@ -95,7 +110,7 @@ async fn main() -> Result<()> {
     // rs485.listen().await.unwrap();
 
     let mut n = 0;
-    #[cfg(feature = "nope")]
+    // #[cfg(feature = "nope")]
     loop {
         // debug!("Looping");
 
@@ -109,12 +124,14 @@ async fn main() -> Result<()> {
         // let timeout = 226; // 1 Mbps
 
         let cmd = SerialCommand::RequestMotorStatus {
-            id: robotarm_protocol::MotorId(u8::MAX),
+            motor_id: robotarm_protocol::MotorId(u8::MAX),
+            msg_id: MsgID::MAX,
             timeout,
         };
         let response = SerialLogMessage::MotorStatus {
-            id: robotarm_protocol::MotorId(u8::MAX),
+            motor_id: robotarm_protocol::MotorId(u8::MAX),
             timestamp: u64::MAX,
+            msg_id: MsgID::MAX,
             position: 0.,
             output_position: 0.,
         };
@@ -130,12 +147,13 @@ async fn main() -> Result<()> {
 
         let timeout = CommsController::get_timeout(size0.len() + size1.len());
 
-        let timeout = timeout * 100;
+        let timeout = timeout * 10;
 
         // debug!("Timeout for baud rate {}: {}", baud_rate, timeout);
 
         let cmd = SerialCommand::RequestMotorStatus {
-            id: robotarm_protocol::MotorId(0),
+            motor_id: robotarm_protocol::MotorId(0),
+            msg_id: n as MsgID,
             timeout: timeout,
         };
 
@@ -149,6 +167,7 @@ async fn main() -> Result<()> {
         // debug!("Sending status request, n = {}", n);
         // n += 1;
 
+        // debug!("Sending command, timeout: {:?} us", timeout);
         tx_command.send(cmd).unwrap();
 
         tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
@@ -158,26 +177,58 @@ async fn main() -> Result<()> {
     #[cfg(feature = "nope")]
     loop {
         let msg = SerialCommand::PingRequest {
-            id: 0,
+            id: robotarm_protocol::MotorId(0),
             hardware_id: x,
+            timeout: u32::MAX,
         };
         x += 1;
-        let mut buf = postcard::to_stdvec(&msg).context("Failed to serialize buffer")?;
-        let crc = crc32fast::hash(&buf);
-        buf.extend_from_slice(&crc.to_le_bytes());
-        let buf = postcard::to_stdvec_cobs(&buf).context("Failed to serialize buffer")?;
 
-        match port.try_write(&buf) {
-            Ok(n) => {
-                debug!("Wrote {} bytes", n);
-            }
-            Err(e) => {
-                error!("Error writing to serial port: {:?}", e);
-            }
-        }
+        // let buf = robotarm_protocol::serialize_std(SerialPacket::Command(msg)).unwrap();
+
+        debug!("Sending PingRequest");
+        tx_command.send(msg).unwrap();
+
+        // match port.try_write(&buf) {
+        //     Ok(n) => {
+        //         debug!("Wrote {} bytes", n);
+        //     }
+        //     Err(e) => {
+        //         error!("Error writing to serial port: {:?}", e);
+        //     }
+        // }
 
         std::thread::sleep(std::time::Duration::from_millis(1000));
     }
+
+    // let mut port = serial2::SerialPort::open(port, baud_rate)?;
+
+    // let mut buf = [0u8];
+    // loop {
+    //     match port.read(&mut buf) {
+    //         Ok(n) => {
+    //             debug!("Read {} bytes: {:02x?}", n, &buf[..n]);
+    //         }
+    //         Err(e) => {
+    //             error!("Error reading from serial port: {:?}", e);
+    //         }
+    //     }
+    // }
+
+    // loop {
+    //     // let buf = [n, 2, 3, 4];
+    //     let buf = [n];
+    //     n += 1;
+    //     debug!("Writing, x = {}", n);
+    //     match port.write_all(&buf) {
+    //         Ok(()) => {
+    //             debug!("Wrote {} bytes", buf.len());
+    //         }
+    //         Err(e) => {
+    //             error!("Error writing to serial port: {:?}", e);
+    //         }
+    //     }
+    //     std::thread::sleep(std::time::Duration::from_millis(1000));
+    // }
 
     // debug!("Starting RS485 listener");
     // rs485.listen().await?;
@@ -193,12 +244,7 @@ async fn main() -> Result<()> {
 
     // debug!("Size: {}", size);
 
-    let mut port = serial2::SerialPort::open(port, baud_rate)?;
-
-    let timeout = port.get_read_timeout()?;
-    debug!("Read timeout for serial port: {:?}", timeout);
-
-    Ok(())
+    // Ok(())
 }
 
 /// Main

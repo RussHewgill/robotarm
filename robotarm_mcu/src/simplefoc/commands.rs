@@ -652,13 +652,14 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         //
     }
 
+    #[cfg(feature = "nope")]
     async fn load_config(&mut self) {
         let Some(config) = self.memory.load_config().await else {
             error!("Failed to load configuration from memory");
             return;
         };
 
-        if self.id != config.id {
+        if self.id != config.motor_id {
             error!("Configuration ID does not match");
             return;
         }
