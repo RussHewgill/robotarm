@@ -5,9 +5,9 @@
 #![allow(unused_doc_comments)]
 #![allow(unexpected_cfgs)]
 
+mod comms;
 pub mod kinematics;
 mod logging;
-mod serial;
 mod simplefoc;
 mod ui;
 
@@ -210,7 +210,7 @@ async fn main() -> tokio_serial::Result<()> {
     //     }
     // }
 
-    let mut framed = crate::serial::codec::SerialCodec::default().framed(port);
+    let mut framed = crate::comms::codec::SerialCodec::default().framed(port);
 
     // #[cfg(feature = "nope")]
     loop {
@@ -248,7 +248,7 @@ async fn main() -> tokio_serial::Result<()> {
     let (ui_cmd_tx, ui_cmd_rx) = crossbeam_channel::unbounded();
 
     let mut usb =
-        crate::serial::usb_raw::UsbRawHandler::init(serial_log_tx, serial_cmd_rx, ui_cmd_tx)
+        crate::comms::usb_raw::UsbRawHandler::init(serial_log_tx, serial_cmd_rx, ui_cmd_tx)
             .await
             .unwrap();
 
@@ -385,7 +385,7 @@ fn main() -> eframe::Result<()> {
         }
     });
 
-    let mut serial_handler = serial::SerialHandler::new("COM8", serial_log_tx, serial_cmd_rx, rate);
+    let mut serial_handler = comms::SerialHandler::new("COM8", serial_log_tx, serial_cmd_rx, rate);
 
     loop {
         if let Err(e) = serial_handler.run() {
@@ -435,7 +435,7 @@ fn main() -> eframe::Result<()> {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             let mut usb = loop {
-                match crate::serial::usb_raw::UsbRawHandler::init(
+                match crate::comms::usb_raw::UsbRawHandler::init(
                     // serial_log_tx,
                     // serial_cmd_rx,
                     // ui_cmd_tx,

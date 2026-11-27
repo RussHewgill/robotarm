@@ -81,13 +81,13 @@ async fn main() -> Result<()> {
     // let baud_rate = 921_600 * 2;
     let baud_rate = robotarm_protocol::BAUD_RATE;
 
-    let (tx_command, rx_command) = tokio::sync::mpsc::unbounded_channel();
-    let (tx_msg, rx_msg) = tokio::sync::broadcast::channel(32);
+    // let (tx_command, rx_command) = tokio::sync::mpsc::unbounded_channel();
+    // let (tx_msg, rx_msg) = tokio::sync::broadcast::channel(32);
 
     // let mut rs485 =
     //     crate::rs485_listener::Rs485Listener::new(rx_command, tx_msg, port.to_string(), baud_rate);
 
-    crate::rs485_listener::Rs485Listener::init(rx_command, tx_msg, port.to_string(), baud_rate);
+    // crate::rs485_listener::Rs485Listener::init(rx_command, tx_msg, port.to_string(), baud_rate);
 
     // let mut port = tokio_serial::new(port, baud_rate).open_native_async()?;
     // port.set_exclusive(false)
@@ -109,8 +109,13 @@ async fn main() -> Result<()> {
 
     // rs485.listen().await.unwrap();
 
-    let mut n = 0;
-    // #[cfg(feature = "nope")]
+    loop {
+        //
+        tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+    }
+
+    // let mut n = 0;
+    #[cfg(feature = "nope")]
     loop {
         // debug!("Looping");
 
@@ -168,7 +173,7 @@ async fn main() -> Result<()> {
         // n += 1;
 
         // debug!("Sending command, timeout: {:?} us", timeout);
-        tx_command.send(cmd).unwrap();
+        tx_command.send(SerialPacket::Command(cmd)).unwrap();
 
         tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
     }

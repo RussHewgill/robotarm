@@ -1,4 +1,5 @@
 use defmt::{debug, error, info, warn};
+use embassy_time::Duration;
 use serde::{Deserialize, Serialize};
 
 use embassy_rp::{
@@ -6,7 +7,7 @@ use embassy_rp::{
     peripherals::I2C1,
 };
 
-use robotarm_protocol::saved_config::SavedConfig;
+use robotarm_protocol::{MotorId, saved_config::SavedConfig};
 
 use crate::hardware::m24c64::{M24C64, M24C64Error};
 
@@ -224,24 +225,166 @@ impl MemoryController {
 
 /// blocking
 impl MemoryController {
-    pub fn save_id(&mut self, id: u8) -> Result<(), M24C64Error> {
-        unimplemented!()
+    pub fn save_id(&mut self, id: MotorId) -> Result<(), M24C64Error> {
+        if let Err(e) = self.eeprom.blocking_write(self.address_id, &[id.0]) {
+            error!("Failed to write ID to EEPROM: {:?}", e);
+        }
+
+        // embassy_time::block_for(Duration::from_millis(5));
+        let id_read = self.load_id()?;
+        if id_read != id {
+            error!("ID mismatch: expected {}, got {}", id, id_read);
+            return Err(M24C64Error::Other);
+        }
+
+        Ok(())
     }
 
-    pub fn load_id(&mut self) -> Result<u8, M24C64Error> {
-        unimplemented!()
+    pub fn load_id(&mut self) -> Result<MotorId, M24C64Error> {
+        let mut buf = [0u8; 1];
+        if let Err(e) = self.eeprom.blocking_read(self.address_id, &mut buf) {
+            error!("Failed to read ID from EEPROM: {:?}", e);
+            return Err(M24C64Error::Other);
+        }
+        Ok(MotorId(buf[0]))
     }
 
     pub fn save_config(&mut self, config: &SavedConfig) -> Result<(), M24C64Error> {
-        unimplemented!()
+        let mut buf = [0u8; EEPROM_DATA_LEN];
+        let data = match postcard::to_slice(config, &mut buf) {
+            Ok(slice) => slice,
+            Err(_) => {
+                error!("Failed to serialize config");
+                return Err(M24C64Error::Other);
+            }
+        };
+
+        let saved_values = SavedValues {
+            version: 1,
+            sequence: self.counter,
+            len: data.len(),
+            data: heapless::Vec::from_slice(&data).unwrap(),
+            crc: crc32fast::hash(&data),
+        };
+        self.counter += 1;
+
+        let serialized = postcard::to_slice(&saved_values, &mut buf);
+        if let Err(_) = serialized {
+            error!("Failed to serialize saved values");
+            return Err(M24C64Error::Other);
+        }
+        let serialized = serialized.unwrap();
+
+        let address = match self.choose_write_slot() {
+            Ok(Slot::SlotA) => self.address_a,
+            Ok(Slot::SlotB) => self.address_b,
+            Err(_) => self.address_a,
+        };
+
+        self.eeprom.blocking_write(address, serialized)?;
+
+        Ok(())
     }
 
     fn choose_write_slot(&mut self) -> Result<Slot, M24C64Error> {
-        unimplemented!()
+        let mut buf = [0u8; EEPROM_DATA_LEN];
+
+        self.eeprom.blocking_read(self.address_a, &mut buf)?;
+        let data_a: Result<SavedValues, _> = postcard::from_bytes(&buf);
+
+        self.eeprom.blocking_read(self.address_b, &mut buf)?;
+        let data_b: Result<SavedValues, _> = postcard::from_bytes(&buf);
+
+        match (data_a, data_b) {
+            (Ok(a), Ok(b)) => {
+                let check_a = a.check_crc();
+                let check_b = b.check_crc();
+                if check_a && check_b {
+                    if a.sequence >= b.sequence {
+                        Ok(Slot::SlotB)
+                    } else {
+                        Ok(Slot::SlotA)
+                    }
+                } else if check_a {
+                    Ok(Slot::SlotB)
+                } else if check_b {
+                    Ok(Slot::SlotA)
+                } else {
+                    Ok(Slot::SlotA)
+                }
+            }
+            (Ok(a), Err(_)) => {
+                let check_a = a.check_crc();
+                if check_a {
+                    Ok(Slot::SlotB)
+                } else {
+                    Ok(Slot::SlotA)
+                }
+            }
+            (Err(_), Ok(b)) => {
+                let check_b = b.check_crc();
+                if check_b {
+                    Ok(Slot::SlotA)
+                } else {
+                    Ok(Slot::SlotB)
+                }
+            }
+            (Err(_), Err(_)) => Ok(Slot::SlotA),
+        }
     }
 
     pub fn load_config(&mut self) -> Result<SavedConfig, M24C64Error> {
-        unimplemented!()
+        let mut buf = [0u8; EEPROM_DATA_LEN];
+
+        self.eeprom.blocking_read(self.address_a, &mut buf)?;
+
+        let data_a: Result<SavedValues, _> = postcard::from_bytes(&buf);
+
+        self.eeprom.blocking_read(self.address_b, &mut buf)?;
+
+        let data_b: Result<SavedValues, _> = postcard::from_bytes(&buf);
+
+        let data: SavedValues = match (data_a, data_b) {
+            (Ok(a), Ok(b)) => {
+                if a.sequence >= b.sequence {
+                    if a.check_crc() {
+                        a
+                    } else if b.check_crc() {
+                        b
+                    } else {
+                        return Err(M24C64Error::Other);
+                    }
+                } else {
+                    if b.check_crc() {
+                        b
+                    } else if a.check_crc() {
+                        a
+                    } else {
+                        return Err(M24C64Error::Other);
+                    }
+                }
+            }
+            (Err(_), Ok(b)) => {
+                if b.check_crc() {
+                    b
+                } else {
+                    return Err(M24C64Error::Other);
+                }
+            }
+            (Ok(a), Err(_)) => {
+                if a.check_crc() {
+                    a
+                } else {
+                    return Err(M24C64Error::Other);
+                }
+            }
+            (Err(_), Err(_)) => return Err(M24C64Error::Other),
+        };
+
+        match postcard::from_bytes(&data.data) {
+            Ok(config) => return Ok(config),
+            Err(_) => return Err(M24C64Error::Other),
+        }
     }
 }
 

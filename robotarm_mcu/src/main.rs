@@ -1732,8 +1732,8 @@ async fn main(spawner: Spawner) {
 }
 
 // RS485 comms test
-#[cfg(feature = "nope")]
-// #[cortex_m_rt::entry]
+// #[cfg(feature = "nope")]
+#[cortex_m_rt::entry]
 fn main() -> ! {
     let p = embassy_rp::init(Default::default());
 
@@ -2187,6 +2187,7 @@ async fn main(spawner: Spawner) {
     let scl = p.PIN_7;
     let mut config = embassy_rp::i2c::Config::default();
     config.frequency = 400_000;
+    // config.frequency = 1_000_000;
     // let mut i2c = embassy_rp::i2c::I2c::new_async(p.I2C1, scl, sda, Irqs, config);
     let mut i2c = embassy_rp::i2c::I2c::new_blocking(p.I2C1, scl, sda, config);
 
@@ -2194,11 +2195,21 @@ async fn main(spawner: Spawner) {
 
     let mut eeprom = hardware::m24c64::M24C64::new(i2c, addr);
 
-    // let mut memory = crate::simplefoc::memory::MemoryController::new(eeprom);
+    // eeprom.blocking_write(0x0, &[1, 2, 3, 4]).unwrap();
+    // debug!("Wrote to EEPROM");
 
-    #[cfg(feature = "nope")]
+    // let mut buf = [0u8; 4];
+    // eeprom.blocking_read(0x0, &mut buf).unwrap();
+
+    // debug!("Read from EEPROM: {:?}", buf);
+
+    let mut memory = crate::simplefoc::memory::MemoryController::new(eeprom);
+
+    let motor_id = robotarm_protocol::MotorId(0);
+
+    // #[cfg(feature = "nope")]
     let mut config = robotarm_protocol::saved_config::SavedConfig {
-        motor_id: robotarm_protocol::MotorId(0),
+        motor_id,
 
         motor_direction_cw: None,
         motor_pole_pairs: Some(11),
@@ -2212,27 +2223,35 @@ async fn main(spawner: Spawner) {
         adrc: None,
     };
 
-    // memory.save_config(&config).await;
+    memory.save_id(motor_id).unwrap();
+    debug!("Saved ID: {:?}", motor_id);
 
-    // let config = memory.load_config().await.unwrap();
+    let id2 = memory.load_id().unwrap();
+    debug!("Loaded ID: {:?}", id2);
 
-    // debug!("Loaded config");
+    memory.save_config(&config).unwrap();
+    debug!("Saved config");
 
-    let buf0 = [1u8, 2, 3, 4, 5, 6];
+    let config2 = memory.load_config().unwrap();
+    debug!("Loaded config: {:?}", config2);
 
-    if let Err(e) = eeprom.blocking_write(0, &buf0) {
-        debug!("Failed to write to EEPROM: {:?}", e);
-    }
+    debug!("match: {}", config == config2);
 
-    Timer::after_millis(100).await;
+    // let buf0 = [1u8, 2, 3, 4, 5, 6];
 
-    let mut buf1 = [0u8; 6];
+    // if let Err(e) = eeprom.blocking_write(0, &buf0) {
+    //     debug!("Failed to write to EEPROM: {:?}", e);
+    // }
 
-    if let Err(e) = eeprom.blocking_read(0, &mut buf1) {
-        debug!("Failed to read from EEPROM: {:?}", e);
-    } else {
-        debug!("Read from EEPROM: {:?}", buf1);
-    }
+    // Timer::after_millis(100).await;
+
+    // let mut buf1 = [0u8; 6];
+
+    // if let Err(e) = eeprom.blocking_read(0, &mut buf1) {
+    //     debug!("Failed to read from EEPROM: {:?}", e);
+    // } else {
+    //     debug!("Read from EEPROM: {:?}", buf1);
+    // }
 
     //
 }
@@ -2466,7 +2485,7 @@ async fn main(spawner: Spawner) {
 fn main() -> ! {
     let p = embassy_rp::init(Default::default());
 
-    let memory = {
+    let mut memory = {
         let sda = p.PIN_6;
         let scl = p.PIN_7;
         let mut config = embassy_rp::i2c::Config::default();
@@ -2481,6 +2500,10 @@ fn main() -> ! {
 
         memory
     };
+
+    let motor_id = memory
+        .load_id()
+        .unwrap_or(robotarm_protocol::MotorId::UNSET);
 
     // #[cfg(feature = "nope")]
     let spi_bus1 = {
@@ -2627,8 +2650,10 @@ fn main() -> ! {
                 let cmd_tx = crate::comms::CMD_CHAN0.sender();
                 let log_rx = crate::comms::LOG_CHAN.receiver();
 
-                spawner
-                    .spawn(crate::comms::rs485::rs485_logger_task(rs485, cmd_tx, log_rx).unwrap());
+                spawner.spawn(
+                    crate::comms::rs485::rs485_logger_task(rs485, cmd_tx, log_rx, motor_id)
+                        .unwrap(),
+                );
             });
         },
     );

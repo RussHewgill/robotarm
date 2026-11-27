@@ -11,7 +11,7 @@ use nusb::{
 use postcard::accumulator::FeedResult;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use robotarm_protocol::{SerialCommand, SerialLogMessage};
+use robotarm_protocol::{MotorId, SerialCommand, SerialLogMessage};
 
 pub struct UsbRawHandler {
     // writer: EndpointWrite<Bulk>,
@@ -25,6 +25,8 @@ pub struct UsbRawHandler {
     cobs_buf: postcard::accumulator::CobsAccumulator<4096>,
     raw_buf: [u8; 1024],
     bytes: BytesMut,
+
+    msg_id_counter: u16,
 }
 
 impl UsbRawHandler {
@@ -80,6 +82,8 @@ impl UsbRawHandler {
             cobs_buf: postcard::accumulator::CobsAccumulator::new(),
             raw_buf: [0; 1024],
             bytes: BytesMut::with_capacity(1024),
+
+            msg_id_counter: 0,
         })
     }
 
@@ -225,21 +229,37 @@ impl UsbRawHandler {
 
         self.writer
             .write(&postcard::to_stdvec_cobs(
-                &SerialCommand::RequestSettings { id: 0 },
+                &SerialCommand::RequestSettings {
+                    motor_id: MotorId(0),
+                    msg_id: self.msg_id_counter,
+                    timeout: 0,
+                },
             )?)
             .await?;
+        self.msg_id_counter = self.msg_id_counter.wrapping_add(1);
 
         self.writer
             .write(&postcard::to_stdvec_cobs(
-                &SerialCommand::RequestSettings { id: 1 },
+                &SerialCommand::RequestSettings {
+                    motor_id: MotorId(1),
+                    msg_id: self.msg_id_counter,
+                    timeout: 0,
+                },
             )?)
             .await?;
+        self.msg_id_counter = self.msg_id_counter.wrapping_add(1);
 
-        self.writer
-            .write(&postcard::to_stdvec_cobs(
-                &SerialCommand::RequestDebugData { id: 1 },
-            )?)
-            .await?;
+        // self.writer
+        //     .write(&postcard::to_stdvec_cobs(
+        //         &SerialCommand::RequestDebugData {
+        //             motor_id: MotorId(1),
+        //             msg_id: self.msg_id_counter,
+        //             timeout: 0,
+        //         },
+        //     )?)
+        //     .await?;
+        // self.msg_id_counter = self.msg_id_counter.wrapping_add(1);
+
         self.writer.flush().await?;
 
         debug!("Looping");

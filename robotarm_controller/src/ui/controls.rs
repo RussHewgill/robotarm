@@ -1233,6 +1233,7 @@ impl App {
     fn col_debug(&mut self, ui: &mut egui::Ui, id: u8) {
         egui::Grid::new(format!("col_3_grid")).show(ui, |ui| {
             // debug motion
+            #[cfg(feature = "nope")]
             ui.toggle_value(
                 &mut self.status[id as usize].debug_motion_sine,
                 "Debug Sine",
@@ -1248,7 +1249,7 @@ impl App {
                     PI + (self.status[id as usize].debug_motion_val / scale_x).sin() * PI * scale_y;
 
                 let cmd = SerialCommand::SetMotorTarget {
-                    id,
+                    motor_id: robotarm_protocol::MotorId(id),
 
                     // target: ((self.status.target_pos + self.status.angle_offset)
                     //     * self.status.gear_ratio) as f32,
@@ -1302,7 +1303,7 @@ impl App {
                     // self.status[id as usize].target_pos = angle;
 
                     let cmd = SerialCommand::SetMotorTarget {
-                        id,
+                        motor_id: robotarm_protocol::MotorId(id),
 
                         // target: ((self.status.target_pos + self.status.angle_offset)
                         //     * self.status.gear_ratio) as f32,

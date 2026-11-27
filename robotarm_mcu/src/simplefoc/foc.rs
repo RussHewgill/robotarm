@@ -2,7 +2,9 @@ use defmt::{debug, error, info, trace, warn};
 use embassy_time::{Duration, Instant, Timer};
 
 use embassy_rp::gpio::Output;
-use robotarm_protocol::{SerialCommand, SerialLogMessage, types::MotionControlType};
+use robotarm_protocol::{
+    SerialCommand, SerialLogMessage, TorqueControlType, types::MotionControlType,
+};
 
 use crate::{
     hardware::{
@@ -15,7 +17,7 @@ use crate::{
         foc_types::{FOCModulation, SimpleFOC},
         lowpass::LowPassFilter,
         pid::PIDController,
-        types::{_2PI, NOT_SET, PhaseVoltages, SensorDirection, TorqueControlType},
+        types::{_2PI, NOT_SET, PhaseVoltages, SensorDirection},
     },
 };
 

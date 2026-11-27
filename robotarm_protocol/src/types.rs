@@ -1,12 +1,20 @@
 use postcard::experimental::max_size::MaxSize;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, MaxSize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, MaxSize,
+)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct MotorId(pub u8);
 
 impl MotorId {
     pub const UNSET: Self = Self(255);
+}
+
+impl Default for MotorId {
+    fn default() -> Self {
+        Self::UNSET
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -40,6 +48,17 @@ pub enum MotorConfigValue {
     DebugLogging(bool),
     VoltageLimit(f32),
     EncoderCalibrationEnabled(bool),
+    // MotionControlType()
+    // TorqueControlType()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, MaxSize)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum TorqueControlType {
+    Voltage,
+    EstimatedCurrent,
+    DCCurrent,
+    FOCCurrent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, MaxSize)]

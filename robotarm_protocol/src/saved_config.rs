@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::{ADRCParam, MotorId};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-// #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct SavedConfig {
     pub motor_id: MotorId,
 
@@ -20,6 +20,7 @@ pub struct SavedConfig {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct EncoderCalibration {
     #[serde(with = "serde_arrays")]
     pub calibration: [f32; 256],

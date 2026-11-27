@@ -148,42 +148,32 @@ pub async fn foc_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
     // needed on multicore?
     Timer::after_millis(100).await;
 
-    // foc.set_encoder_direction(crate::simplefoc::types::SensorDirection::CW);
-    foc.set_encoder_direction(crate::simplefoc::types::SensorDirection::CCW);
-    // foc.set_encoder_direction(crate::simplefoc::types::SensorDirection::Unknown);
-
-    // match foc.id {
-    //     // MOTOR_ID_A => foc.set_encoder_direction(crate::simplefoc::types::SensorDirection::CCW),
-    //     MOTOR_ID_B => foc.set_encoder_direction(crate::simplefoc::types::SensorDirection::CCW),
-    //     _ => foc.set_encoder_direction(crate::simplefoc::types::SensorDirection::Unknown),
-    // };
-
-    // foc.set_motion_control(MotionControlType::Torque);
-    // foc.set_motion_control(MotionControlType::Velocity);
-    foc.set_motion_control(MotionControlType::Angle);
-    // foc.set_motion_control(MotionControlType::VelocityOpenLoop);
+    // // foc.set_motion_control(MotionControlType::Torque);
+    // // foc.set_motion_control(MotionControlType::Velocity);
+    // foc.set_motion_control(MotionControlType::Angle);
+    // // foc.set_motion_control(MotionControlType::VelocityOpenLoop);
 
     // foc.set_torque_control(crate::simplefoc::types::TorqueControlType::Voltage);
-    foc.set_torque_control(crate::simplefoc::types::TorqueControlType::EstimatedCurrent);
+    // foc.set_torque_control(crate::simplefoc::types::TorqueControlType::EstimatedCurrent);
 
     // spawner.spawn(test_foc(foc)).unwrap();
 
-    let update_rate_hz = 20_000;
-    // let update_rate_hz = 1_000;
-    // let time_limit = 2.;
-    let time_limit = 1.;
+    // let update_rate_hz = 20_000;
+    // // let update_rate_hz = 1_000;
+    // // let time_limit = 2.;
+    // let time_limit = 1.;
 
-    let mut ticker = Ticker::every(embassy_time::Duration::from_micros(
-        1_000_000 / update_rate_hz,
-    ));
-    let mut max_time =
-        Instant::now() + embassy_time::Duration::from_millis((time_limit * 1000.) as u64);
+    // let mut ticker = Ticker::every(embassy_time::Duration::from_micros(
+    //     1_000_000 / update_rate_hz,
+    // ));
+    // let mut max_time =
+    //     Instant::now() + embassy_time::Duration::from_millis((time_limit * 1000.) as u64);
 
     // foc.set_debug_freq(2);
     // foc.set_debug_freq(50);
     // foc.set_debug_freq(100);
     // foc.set_debug_freq(200);
-    foc.set_debug_freq(500);
+    // foc.set_debug_freq(500);
     // foc.set_debug_freq(0);
 
     // info!("Starting main loop");
@@ -231,10 +221,10 @@ pub async fn foc_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
         }
     }
 
-    let mut c = 0;
+    // let mut c = 0;
 
     // foc.current_sensor_downsample = 10;
-    foc.current_sensor_downsample = 2;
+    // foc.current_sensor_downsample = 2;
 
     // foc.angle_sensor_downsample = 1;
     // foc.current_sensor_downsample = 1;
@@ -244,7 +234,7 @@ pub async fn foc_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
     // foc.set_zero_electric_angle(1.55);
     // foc.set_zero_electric_angle(1.61);
     // foc.set_zero_electric_angle(0.602);
-    foc.set_zero_electric_angle(1.6636);
+    // foc.set_zero_electric_angle(1.6636);
 
     // match foc.id {
     //     // MOTOR_ID_A => foc.set_zero_electric_angle(2.76),
@@ -259,13 +249,13 @@ pub async fn foc_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
     //     _ => 0.0,
     // };
 
-    let output_encoder_update_rate_hz = 10;
-    let output_encoder_update_interval_us =
-        embassy_time::Duration::from_micros(1_000_000 / output_encoder_update_rate_hz);
-    let mut output_encoder_next_update =
-        (Instant::now() + output_encoder_update_interval_us).as_micros();
+    // let output_encoder_update_rate_hz = 10;
+    // let output_encoder_update_interval_us =
+    //     embassy_time::Duration::from_micros(1_000_000 / output_encoder_update_rate_hz);
+    // let mut output_encoder_next_update =
+    //     (Instant::now() + output_encoder_update_interval_us).as_micros();
 
-    foc.set_alignment_voltage(4.0);
+    // foc.set_alignment_voltage(4.0);
 
     // foc.calibrate_encoder().await;
 
@@ -277,21 +267,21 @@ pub async fn foc_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
     //         .set_calibration_lut(crate::configs::ENCODER_LUT_GM5208_24);
     // }
 
-    foc.encoder
-        .set_calibration_lut(crate::configs::ENCODER_LUT_GM3506);
+    // foc.encoder
+    //     .set_calibration_lut(crate::configs::ENCODER_LUT_GM3506);
 
-    // foc.calibrate_encoder().await;
-    foc.encoder.enable_calibration(true);
+    // // foc.calibrate_encoder().await;
+    // foc.encoder.enable_calibration(true);
 
     // foc.test_calibration().await;
 
-    info!("Starting init");
-    foc.init();
+    // info!("Starting init");
+    // foc.init();
 
-    info!("Starting FOC init");
-    foc.init_foc().await;
-    // spawner.spawn(loop_foc(foc)).unwrap();
-    foc.enable();
+    // info!("Starting FOC init");
+    // foc.init_foc().await;
+    // // spawner.spawn(loop_foc(foc)).unwrap();
+    // foc.enable();
 
     // foc.set_velocity_tuner(10.0);
 
@@ -331,6 +321,7 @@ pub async fn foc_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
         foc.state_observer.set_controller_bandwidth(30.);
     }
 
+    #[cfg(feature = "nope")]
     {
         foc.state_observer.set_rotor_inertia(2200. * 1e-7);
         foc.state_observer.set_speed_factor(25.);
@@ -344,29 +335,6 @@ pub async fn foc_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
 
     let mut t0 = Instant::now();
     let mut n = 0;
-    #[cfg(feature = "nope")]
-    loop {
-        // yield_now().await;
-        // foc.run_commands().await;
-
-        // let t_us = Instant::now().as_micros();
-        // foc.loop_foc(t_us).await;
-        // foc.update_foc(t_us).await;
-
-        // #[cfg(feature = "nope")]
-        if n <= 0 {
-            let angle = foc.encoder.read_raw_debug().await.unwrap();
-            // let ts_us = Instant::now().as_micros();
-            // foc.encoder.update(ts_us).await.unwrap();
-
-            // let angle = foc.encoder.get_angle();
-            // debug!("Angle: {}", angle);
-
-            n = 10_000_000;
-        } else {
-            n -= 1;
-        }
-    }
 
     let commands_freq = 50;
     let commands_interval = embassy_time::Duration::from_micros(1_000_000 / commands_freq);
@@ -389,6 +357,7 @@ pub async fn foc_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
 
         foc.loop_foc(t_us).await;
         foc.update_foc(t_us).await;
+        foc.debug_loop().await;
 
         #[cfg(feature = "nope")]
         if let Some(output_encoder) = &mut output_encoder {
@@ -429,8 +398,8 @@ pub async fn foc_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
             }
         }
 
-        let t1 = Instant::now();
-        // #[cfg(feature = "nope")]
+        // let t1 = Instant::now();
+        #[cfg(feature = "nope")]
         if t1 > max_time {
             let elapsed = t1 - t0;
             let freq = c as f32 / (elapsed.as_micros() as f32 * 1e-6);
@@ -447,35 +416,6 @@ pub async fn foc_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
         } else {
             c += 1;
         }
-
-        #[cfg(feature = "nope")]
-        if Instant::now() > max_time {
-            match x {
-                0 => {
-                    info!("Setting velocity to -1");
-                    x = 1;
-                    foc.set_target_velocity(v * -1.);
-                }
-                _ => {
-                    info!("Setting velocity to 1");
-                    x = 0;
-                    foc.set_target_velocity(v * 1.);
-                }
-            }
-            max_time = max_time + embassy_time::Duration::from_millis((time_limit * 1000.) as u64);
-        }
-
-        // if Instant::now() > max_time {
-        //     tgt += 3.14 / 2.;
-        //     foc.set_target_position(tgt);
-        //     max_time = max_time + embassy_time::Duration::from_millis((time_limit * 1000.) as u64);
-        // }
-
-        // if Instant::now() > max_time {
-        //     info!("Halting FOC loop");
-        //     foc.disable();
-        //     break;
-        // }
     }
 
     //

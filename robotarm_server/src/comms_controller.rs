@@ -4,28 +4,40 @@ use tracing::{debug, error, info, trace, warn};
 use std::collections::HashMap;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
-use robotarm_protocol::{MotorId, MsgID, SerialCommand, SerialLogMessage};
+use robotarm_protocol::{MotorId, MsgID, SerialCommand, SerialLogMessage, SerialPacket};
 
 pub struct CommsController {
-    pub rx_command: UnboundedReceiver<SerialCommand>,
-    pub tx_command: UnboundedSender<SerialCommand>,
+    // pub rx_command: UnboundedReceiver<SerialCommand>,
+    // pub tx_command: UnboundedSender<SerialCommand>,
 
-    pub tx_msg: tokio::sync::broadcast::Sender<SerialLogMessage>,
+    // pub tx_msg: tokio::sync::broadcast::Sender<SerialLogMessage>,
     // pub rx_msg: tokio::sync::broadcast::S<SerialLogMessage>,
+    pub rs485_rx: UnboundedReceiver<SerialPacket>,
+    pub rs485_tx: UnboundedSender<SerialPacket>,
+
+    pub web_rx: UnboundedReceiver<SerialPacket>,
+    /// broadcast because multiple clients may be connected
+    pub web_tx: tokio::sync::broadcast::Sender<SerialPacket>,
+
     timeouts: HashMap<u8, Option<robotarm_protocol::Timeout>>,
     // msg_id_counter: MsgID,
 }
 
 impl CommsController {
     pub fn new(
-        rx_command: UnboundedReceiver<SerialCommand>,
-        tx_command: UnboundedSender<SerialCommand>,
-        tx_msg: tokio::sync::broadcast::Sender<SerialLogMessage>,
+        rs485_rx: UnboundedReceiver<SerialPacket>,
+        rs485_tx: UnboundedSender<SerialPacket>,
+        web_rx: UnboundedReceiver<SerialPacket>,
+        web_tx: tokio::sync::broadcast::Sender<SerialPacket>,
     ) -> Self {
         Self {
-            rx_command,
-            tx_command,
-            tx_msg,
+            // rx_command,
+            // tx_command,
+            // tx_msg,
+            rs485_rx,
+            rs485_tx,
+            web_rx,
+            web_tx,
             timeouts: HashMap::new(),
             // msg_id_counter: 0,
         }

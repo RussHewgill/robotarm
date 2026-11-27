@@ -29,10 +29,11 @@ impl<I2C> M24C64<I2C> {
     }
 }
 
-#[derive(defmt::Format)]
+#[derive(defmt::Format, Debug)]
 pub enum M24C64Error {
     I2CReadError,
     I2CWriteError,
+    Other,
 }
 
 impl<I2C: embedded_hal_async::i2c::I2c> M24C64<I2C> {
@@ -157,7 +158,10 @@ impl<I2C: embedded_hal_async::i2c::I2c> M24C64<I2C> {
 
 // blocking
 // #[cfg(feature = "nope")]
-impl<I2C: embedded_hal::i2c::I2c> M24C64<I2C> {
+impl<I2C: embedded_hal::i2c::I2c> M24C64<I2C>
+where
+    <I2C as embedded_hal::i2c::ErrorType>::Error: defmt::Format,
+{
     fn write_raw_blocking(&mut self, address: usize, bytes: &[u8]) -> Result<(), M24C64Error> {
         self.cmd_buf[0] = (address >> 8) as u8;
         self.cmd_buf[1] = (address & 0xFF) as u8;
@@ -188,6 +192,7 @@ impl<I2C: embedded_hal::i2c::I2c> M24C64<I2C> {
                     //     i + 1
                     // );
 
+                    embassy_time::block_for(Duration::from_millis(5));
                     return Ok(());
                 }
                 Err(_) if i < 10 => (),
@@ -201,6 +206,7 @@ impl<I2C: embedded_hal::i2c::I2c> M24C64<I2C> {
                     // );
 
                     // return Err(e);
+                    error!("Failed to write to EEPROM: {:?}", e);
                     return Err(M24C64Error::I2CWriteError);
                 }
             }

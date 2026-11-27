@@ -8,6 +8,7 @@ pub mod messages;
 pub mod packet;
 pub mod saved_config;
 pub mod serialize;
+pub mod server_command;
 pub mod types;
 
 pub use crate::commands::*;

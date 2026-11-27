@@ -143,6 +143,16 @@ impl Rs485Comms {
                 };
 
                 let cmd = match data {
+                    SerialPacket::Command(SerialCommand::HandshakeAssignment {
+                        hardware_id,
+                        new_id,
+                    }) => {
+                        self.motor_id = new_id;
+                        SerialCommand::HandshakeAssignment {
+                            hardware_id,
+                            new_id,
+                        }
+                    }
                     SerialPacket::Command(cmd) => cmd,
                     _ => return None,
                 };
@@ -273,26 +283,21 @@ pub async fn rs485_logger_task(
         robotarm_protocol::SerialLogMessage,
         5,
     >,
-    // motor_id: MotorId,
+    motor_id: MotorId,
 ) -> ! {
-    // let mut motor_id = None;
+    let mut comms = Rs485Comms {
+        state: CommsState::RxOnly,
+        rs485,
+        cmd_tx,
+        log_rx,
+        motor_id,
+        accum: postcard::accumulator::CobsAccumulator::<512>::new(),
+        send_buf: [0u8; 256],
+    };
 
-    // let mut comms = Rs485Comms {
-    //     state: CommsState::RxOnly,
-    //     rs485,
-    //     cmd_tx,
-    //     log_rx,
-    //     motor_id,
-    //     accum: postcard::accumulator::CobsAccumulator::<512>::new(),
-    //     send_buf: [0u8; 256],
-    // };
-
-    #[cfg(feature = "nope")]
     loop {
         comms.run().await;
     }
-
-    loop {}
 }
 
 // #[embassy_executor::task]

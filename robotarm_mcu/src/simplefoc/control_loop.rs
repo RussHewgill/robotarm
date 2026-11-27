@@ -1,7 +1,9 @@
 use defmt::{debug, error, info, trace, warn};
 use embassy_rp::gpio::Output;
 use embassy_time::{Instant, Timer};
-use robotarm_protocol::{SerialCommand, SerialLogMessage, types::MotionControlType};
+use robotarm_protocol::{
+    SerialCommand, SerialLogMessage, TorqueControlType, types::MotionControlType,
+};
 
 use crate::{
     hardware::{current_sensor::CurrentSensor, encoder_sensor::EncoderSensor, mt_6701::MT6701},
@@ -10,10 +12,7 @@ use crate::{
         foc_types::{FOCModulation, SimpleFOC},
         lowpass::LowPassFilter,
         pid::PIDController,
-        types::{
-            _2PI, DQCurrents, NOT_SET, PhaseCurrents, PhaseVoltages, SensorDirection,
-            TorqueControlType,
-        },
+        types::{_2PI, DQCurrents, NOT_SET, PhaseCurrents, PhaseVoltages, SensorDirection},
     },
 };
 
@@ -603,6 +602,11 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
 
         self.debug = false;
 
+        //
+    }
+
+    /// if request command has been recieved, send reply
+    pub async fn debug_loop(&mut self) {
         //
     }
 }

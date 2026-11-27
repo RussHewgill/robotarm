@@ -120,6 +120,10 @@ pub enum SerialCommand {
         motor_id: MotorId,
         config: MotorConfigValue,
     },
+    SetMotorTarget {
+        motor_id: MotorId,
+        target: f32,
+    },
     RequestSettings {
         motor_id: MotorId,
         msg_id: MsgID,
@@ -175,6 +179,7 @@ impl SerialCommand {
             SerialCommand::Init { motor_id: id } => *id,
             SerialCommand::SaveConfigToFlash { motor_id: id } => *id,
             SerialCommand::SetMotorConfig { motor_id: id, .. } => *id,
+            SerialCommand::SetMotorTarget { motor_id: id, .. } => *id,
             SerialCommand::RequestSettings { motor_id: id, .. } => *id,
             SerialCommand::RequestMotorStatus { motor_id: id, .. } => *id,
             SerialCommand::SetADRCParam { motor_id: id, .. } => *id,
@@ -223,6 +228,7 @@ impl SerialCommand {
         }
     }
 
+    /// arbitrary order
     pub fn command_index(&self) -> u8 {
         match self {
             SerialCommand::RequestSettings { .. } => 0,
@@ -237,6 +243,7 @@ impl SerialCommand {
             SerialCommand::SetMotorConfig { .. } => 9,
             SerialCommand::SetADRCParam { .. } => 10,
             SerialCommand::SetEncoderCalibrationData { .. } => 11,
+            SerialCommand::SetMotorTarget { .. } => 12,
         }
     }
 }

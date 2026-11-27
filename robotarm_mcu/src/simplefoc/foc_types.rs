@@ -1,6 +1,6 @@
 use defmt::{debug, error, info, trace, warn};
 use embassy_rp::gpio::Output;
-use robotarm_protocol::{MotorId, types::MotionControlType};
+use robotarm_protocol::{MotorId, TorqueControlType, types::MotionControlType};
 
 use crate::{
     comms::logger::CommsLogger,
@@ -14,9 +14,7 @@ use crate::{
         lowpass::LowPassFilter,
         memory::MemoryController,
         pid::PIDController,
-        types::{
-            DQCurrents, DQVoltages, NOT_SET, PhaseVoltages, SensorDirection, TorqueControlType,
-        },
+        types::{DQCurrents, DQVoltages, NOT_SET, PhaseVoltages, SensorDirection},
     },
 };
 

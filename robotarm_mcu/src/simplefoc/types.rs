@@ -72,11 +72,3 @@ impl SensorDirection {
         }
     }
 }
-
-#[derive(defmt::Format, Clone, Copy, PartialEq)]
-pub enum TorqueControlType {
-    Voltage,
-    EstimatedCurrent,
-    DCCurrent,
-    FOCCurrent,
-}

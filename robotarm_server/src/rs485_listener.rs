@@ -10,7 +10,7 @@ use std::{
     os::fd::{AsFd, AsRawFd},
     time::{Duration, Instant},
 };
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 // use serialport::SerialPort;
 // use tokio::{
@@ -29,10 +29,12 @@ enum Rs485State {
 
 pub struct Rs485Listener {
     /// get commands from websocket
-    pub rx_command: UnboundedReceiver<SerialCommand>,
+    // pub rx_command: UnboundedReceiver<SerialCommand>,
     /// send messages to websocket
     // pub tx_msg: UnboundedSender<SerialLogMessage>,
-    pub tx_msg: tokio::sync::broadcast::Sender<SerialLogMessage>,
+    // pub tx_msg: tokio::sync::broadcast::Sender<SerialLogMessage>,
+    rx: UnboundedReceiver<SerialPacket>,
+    tx: UnboundedSender<SerialPacket>,
 
     port: String,
     baud_rate: u32,
@@ -52,8 +54,8 @@ impl Rs485Listener {
     // }
 
     pub fn init(
-        rx_command: UnboundedReceiver<SerialCommand>,
-        tx_msg: tokio::sync::broadcast::Sender<SerialLogMessage>,
+        rx: UnboundedReceiver<SerialPacket>,
+        tx: UnboundedSender<SerialPacket>,
         port: String,
         baud_rate: u32,
     ) {
@@ -68,8 +70,8 @@ impl Rs485Listener {
             // }
 
             let mut listener = Self {
-                rx_command,
-                tx_msg,
+                rx,
+                tx,
                 port,
                 baud_rate,
                 bytes: BytesMut::new(),
@@ -128,10 +130,17 @@ impl Rs485Listener {
     }
 
     fn _listen(&mut self, port: &mut SerialPort) -> Result<()> {
-        if let Ok(cmd) = self.rx_command.try_recv() {
+        if let Ok(cmd) = self.rx.try_recv() {
             // debug!("Received command to send on port: {:?}", cmd);
-            debug!("Sending command");
-            self.send_command(port, cmd)?;
+
+            match cmd {
+                SerialPacket::Command(cmd) => {
+                    // debug!("Sending command");
+                    self.send_command(port, cmd)?;
+                }
+                _ => {}
+            }
+
             return Ok(());
         }
 
@@ -185,7 +194,7 @@ impl Rs485Listener {
                 // debug!("Read {} bytes: {:?}", n, &self.raw_buf[..n]);
                 self.bytes.extend_from_slice(&self.raw_buf[..n]);
                 match self.run_accum(n) {
-                    Ok(Some(msg)) => {
+                    Ok(Some(SerialPacket::LogMessage(msg))) => {
                         // if the message ID matches the expected response ID, update the state to Idle
                         match self.state {
                             Rs485State::WaitingForResponse(motor_id, msg_id, t0, timeout) => {
@@ -212,8 +221,12 @@ impl Rs485Listener {
                             }
                         }
 
-                        self.tx_msg.send(msg)?;
+                        self.tx.send(SerialPacket::LogMessage(msg))?;
 
+                        Ok(())
+                    }
+                    Ok(Some(msg)) => {
+                        //
                         Ok(())
                     }
                     Ok(None) => Ok(()),
@@ -316,7 +329,7 @@ impl Rs485Listener {
         }
     }
 
-    fn run_accum(&mut self, n: usize) -> Result<Option<SerialLogMessage>> {
+    fn run_accum(&mut self, n: usize) -> Result<Option<SerialPacket>> {
         // debug!("Running accumulator with {} bytes", n);
         if n == 0 {
             return Ok(None);
@@ -354,19 +367,19 @@ impl Rs485Listener {
                         postcard::from_bytes(&data[..data.len() - robotarm_protocol::CRC_SIZE])
                             .context("Failed to deserialize message")?;
 
-                    match msg {
-                        SerialPacket::Command(_) => {
-                            error!("server received command packet, this should never happen");
-                            return Ok(None);
-                        }
-                        SerialPacket::LogMessage(msg) => {
-                            // debug!("Deserialized message: {:?}", msg);
-                            return Ok(Some(msg));
-                        }
-                    }
+                    // match msg {
+                    //     SerialPacket::Command(_) => {
+                    //         error!("server received command packet, this should never happen");
+                    //         return Ok(None);
+                    //     }
+                    //     SerialPacket::LogMessage(msg) => {
+                    //         // debug!("Deserialized message: {:?}", msg);
+                    //         return Ok(Some(msg));
+                    //     }
+                    // }
 
                     // self.tx_msg.send(data)?;
-                    // return Ok(Some(msg));
+                    return Ok(Some(msg));
                 }
                 FeedResult::Consumed => {
                     self.bytes.clear();
