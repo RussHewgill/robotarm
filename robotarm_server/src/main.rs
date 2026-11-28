@@ -49,8 +49,34 @@ fn main() {
 }
 
 /// RS485 test
-#[tokio::main]
-// #[cfg(feature = "nope")]
+fn main() {
+    logging::init_logs();
+
+    debug!("Starting RS485 test");
+
+    let port = "/dev/ttyAMA0";
+    let baud_rate = robotarm_protocol::BAUD_RATE;
+
+    let mut port = serial2::SerialPort::open(port, baud_rate).unwrap();
+
+    let gpio = rpi_pal::gpio::Gpio::new().unwrap();
+    let mut pin = gpio.get(4).unwrap().into_output();
+
+    loop {
+        pin.set_high();
+        port.write_all(&[1, 2, 3, 4]).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        pin.set_low();
+
+        std::thread::sleep(std::time::Duration::from_millis(1000));
+    }
+
+    //
+}
+
+/// MARK: Main
+// #[tokio::main]
+#[cfg(feature = "nope")]
 async fn main() -> Result<()> {
     logging::init_logs();
 
@@ -107,15 +133,31 @@ async fn main() -> Result<()> {
     //     }
     // });
 
+    // crate::comms_controller::CommsController::init(port, baud_rate, &SERVER_ADDR).await;
+
+    /// packets from rs485 to control
+    let (tx0_rs485, rx0_rs485) = tokio::sync::mpsc::unbounded_channel::<SerialPacket>();
+    /// packets from control to rs485
+    let (mut tx1_rs485, rx1_rs485) = tokio::sync::mpsc::unbounded_channel::<SerialPacket>();
+
+    let mut rs485 = crate::rs485_listener::Rs485Listener::init(
+        rx1_rs485,
+        tx0_rs485,
+        port.to_string(),
+        baud_rate,
+    );
+
+    //
+
     // rs485.listen().await.unwrap();
 
-    loop {
-        //
-        tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
-    }
+    // loop {
+    //     //
+    //     tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+    // }
 
-    // let mut n = 0;
-    #[cfg(feature = "nope")]
+    let mut n = 0;
+    // #[cfg(feature = "nope")]
     loop {
         // debug!("Looping");
 
@@ -150,7 +192,7 @@ async fn main() -> Result<()> {
         // debug!("Size 0 = {}", size0.len());
         // debug!("Size 1 = {}", size1.len());
 
-        let timeout = CommsController::get_timeout(size0.len() + size1.len());
+        let timeout = CommsController::calc_timeout(size0.len() + size1.len());
 
         let timeout = timeout * 10;
 
@@ -173,7 +215,7 @@ async fn main() -> Result<()> {
         // n += 1;
 
         // debug!("Sending command, timeout: {:?} us", timeout);
-        tx_command.send(SerialPacket::Command(cmd)).unwrap();
+        tx1_rs485.send(SerialPacket::Command(cmd)).unwrap();
 
         tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
     }

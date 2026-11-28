@@ -170,7 +170,7 @@ impl SerialCommand {
         }
     }
 
-    pub const fn id(&self) -> MotorId {
+    pub const fn motor_id(&self) -> MotorId {
         match self {
             SerialCommand::BroadcastPositions { .. } => MotorId::UNSET,
             SerialCommand::HandshakeRequest { .. } => MotorId::UNSET,
@@ -186,6 +186,28 @@ impl SerialCommand {
             SerialCommand::RequestADRCStatus { motor_id: id, .. } => *id,
             SerialCommand::SetEncoderCalibrationData { motor_id: id, .. } => *id,
             // _ => MotorId::UNSET,
+        }
+    }
+
+    pub fn msg_id(&self) -> Option<MsgID> {
+        match self {
+            SerialCommand::HandshakeRequest { msg_id, .. } => Some(*msg_id),
+            SerialCommand::PingRequest { msg_id, .. } => Some(*msg_id),
+            SerialCommand::RequestSettings { msg_id, .. } => Some(*msg_id),
+            SerialCommand::RequestMotorStatus { msg_id, .. } => Some(*msg_id),
+            SerialCommand::RequestADRCStatus { msg_id, .. } => Some(*msg_id),
+            _ => None,
+        }
+    }
+
+    pub fn set_msg_id(&mut self, msg_id: MsgID) {
+        match self {
+            SerialCommand::HandshakeRequest { msg_id: m, .. } => *m = msg_id,
+            SerialCommand::PingRequest { msg_id: m, .. } => *m = msg_id,
+            SerialCommand::RequestSettings { msg_id: m, .. } => *m = msg_id,
+            SerialCommand::RequestMotorStatus { msg_id: m, .. } => *m = msg_id,
+            SerialCommand::RequestADRCStatus { msg_id: m, .. } => *m = msg_id,
+            _ => {}
         }
     }
 
@@ -225,6 +247,16 @@ impl SerialCommand {
                 ..
             } => Some((*id, *msg_id, *timeout)),
             _ => None,
+        }
+    }
+
+    pub fn set_timeout(&mut self, timeout: Timeout) {
+        match self {
+            SerialCommand::RequestSettings { timeout: t, .. } => *t = timeout,
+            SerialCommand::RequestMotorStatus { timeout: t, .. } => *t = timeout,
+            SerialCommand::RequestADRCStatus { timeout: t, .. } => *t = timeout,
+            SerialCommand::PingRequest { timeout: t, .. } => *t = timeout,
+            _ => {}
         }
     }
 

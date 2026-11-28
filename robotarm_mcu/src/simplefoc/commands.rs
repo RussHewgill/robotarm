@@ -121,10 +121,10 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         if cmd.is_broadcast() {
             self.run_command_broadcast(cmd);
             return;
-        } else if cmd.id() != self.id {
+        } else if cmd.motor_id() != self.id {
             // error!(
             //     "Received command for different id: {}, expected id: {}, dropping command",
-            //     cmd.id(),
+            //     cmd.motor_id(),
             //     self.id
             // );
             return;

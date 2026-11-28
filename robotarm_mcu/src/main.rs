@@ -1733,8 +1733,10 @@ async fn main(spawner: Spawner) {
 
 // RS485 comms test
 // #[cfg(feature = "nope")]
-#[cortex_m_rt::entry]
-fn main() -> ! {
+// #[cortex_m_rt::entry]
+// fn main() -> ! {
+#[embassy_executor::main]
+async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
 
     debug!("RS485 comms test started");
@@ -1762,7 +1764,7 @@ fn main() -> ! {
 
     let logger = comms::logger::CommsLogger::new();
 
-    #[cfg(feature = "nope")]
+    // #[cfg(feature = "nope")]
     loop {
         match rs485.receive().await {
             Ok(byte) => {
@@ -1813,7 +1815,7 @@ fn main() -> ! {
     //     Timer::after_millis(1000).await;
     // }
 
-    // #[cfg(feature = "nope")]
+    #[cfg(feature = "nope")]
     embassy_rp::multicore::spawn_core1(
         p.CORE1,
         unsafe { &mut *core::ptr::addr_of_mut!(init::CORE1_STACK) },
@@ -1825,18 +1827,18 @@ fn main() -> ! {
         },
     );
 
-    let executor0 = init::EXECUTOR0.init(embassy_executor::Executor::new());
-    executor0.run(|spawner| {
-        spawner.spawn(
-            crate::comms::rs485::rs485_logger_task(
-                rs485,
-                cmd_tx,
-                log_rx,
-                robotarm_protocol::MotorId(0),
-            )
-            .unwrap(),
-        );
-    });
+    // let executor0 = init::EXECUTOR0.init(embassy_executor::Executor::new());
+    // executor0.run(|spawner| {
+    //     spawner.spawn(
+    //         crate::comms::rs485::rs485_logger_task(
+    //             rs485,
+    //             cmd_tx,
+    //             log_rx,
+    //             robotarm_protocol::MotorId(0),
+    //         )
+    //         .unwrap(),
+    //     );
+    // });
 }
 
 // Low side current sens test

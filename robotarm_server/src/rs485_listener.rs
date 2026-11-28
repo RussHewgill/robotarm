@@ -28,12 +28,9 @@ enum Rs485State {
 }
 
 pub struct Rs485Listener {
-    /// get commands from websocket
-    // pub rx_command: UnboundedReceiver<SerialCommand>,
-    /// send messages to websocket
-    // pub tx_msg: UnboundedSender<SerialLogMessage>,
-    // pub tx_msg: tokio::sync::broadcast::Sender<SerialLogMessage>,
+    /// get commands from control
     rx: UnboundedReceiver<SerialPacket>,
+    /// send messages to control
     tx: UnboundedSender<SerialPacket>,
 
     port: String,
@@ -44,15 +41,9 @@ pub struct Rs485Listener {
     accum: postcard::accumulator::CobsAccumulator<1024>,
 
     state: Rs485State,
-
-    msg_id_counter: MsgID,
 }
 
 impl Rs485Listener {
-    // pub fn new(
-    // ) -> Self {
-    // }
-
     pub fn init(
         rx: UnboundedReceiver<SerialPacket>,
         tx: UnboundedSender<SerialPacket>,
@@ -78,7 +69,6 @@ impl Rs485Listener {
                 raw_buf: [0; 1024],
                 accum: postcard::accumulator::CobsAccumulator::new(),
                 state: Rs485State::Idle,
-                msg_id_counter: 0,
             };
 
             loop {

@@ -12,10 +12,11 @@ use robotarm_protocol::{SerialCommand, SerialLogMessage, SerialPacket};
 
 pub struct WebsocketListener {
     pub server_addr: String,
-    /// send commands to rs485
-    pub tx_command: UnboundedSender<SerialCommand>,
-    /// get messages from rs485
-    pub tx_msg: tokio::sync::broadcast::Sender<SerialLogMessage>,
+    /// send commands to control
+    pub tx_command: UnboundedSender<SerialPacket>,
+    /// get messages from control
+    /// sender so multiple clients can subscribe to messages
+    pub rx_msg: tokio::sync::broadcast::Sender<SerialPacket>,
 }
 
 impl WebsocketListener {
@@ -28,7 +29,7 @@ impl WebsocketListener {
 
         while let Ok((stream, _)) = listener.accept().await {
             let tx_command = self.tx_command.clone();
-            let rx_msg = self.tx_msg.subscribe();
+            let rx_msg = self.rx_msg.subscribe();
             tokio::spawn(async move { Self::accept_connection(tx_command, rx_msg, stream) });
         }
 
@@ -36,8 +37,8 @@ impl WebsocketListener {
     }
 
     async fn accept_connection(
-        mut tx_command: UnboundedSender<SerialCommand>,
-        mut rx_msg: tokio::sync::broadcast::Receiver<SerialLogMessage>,
+        mut tx_command: UnboundedSender<SerialPacket>,
+        mut rx_msg: tokio::sync::broadcast::Receiver<SerialPacket>,
         stream: TcpStream,
     ) {
         let addr = stream
@@ -53,7 +54,10 @@ impl WebsocketListener {
         loop {
             tokio::select! {
                 Ok(msg) = rx_msg.recv() => {
-                    let Some(buf) = robotarm_protocol::serialize_std(SerialPacket::LogMessage(msg)) else {
+
+                    match &msg {
+                        SerialPacket::LogMessage(_) => {
+                    let Some(buf) = robotarm_protocol::serialize_std(msg) else {
                         error!("Failed to serialize message");
                         continue;
                     };
@@ -63,6 +67,11 @@ impl WebsocketListener {
                     {
                         error!("WebSocket write error: {:?}", e);
                     }
+                        },
+                        SerialPacket::Command(_) => {error!("Can't send Command to WebSocket client")},
+                        SerialPacket::Server(_) => {error!("Can't send ServerCommand to WebSocket client")},
+                    }
+
                 },
                 cmd = read.next() => match cmd {
                     Some(Ok(Message::Binary(bytes))) => {
@@ -81,7 +90,7 @@ impl WebsocketListener {
                         }
 
                         let mut buf = bytes[..bytes.len() - robotarm_protocol::CRC_SIZE].to_vec();
-                        let msg: Result<SerialCommand, _> = postcard::from_bytes_cobs(&mut buf);
+                        let msg: Result<SerialPacket, _> = postcard::from_bytes_cobs(&mut buf);
 
                         match msg {
                             Ok(cmd) => {

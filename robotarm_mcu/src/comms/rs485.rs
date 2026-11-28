@@ -159,10 +159,10 @@ impl Rs485Comms {
 
                 debug!("Got command: {:?}", cmd);
 
-                if !cmd.is_broadcast() && !cmd.is_handshake() && cmd.id() != self.motor_id {
+                if !cmd.is_broadcast() && !cmd.is_handshake() && cmd.motor_id() != self.motor_id {
                     error!(
                         "Received command with invalid id: {}, dropping command",
-                        cmd.id()
+                        cmd.motor_id()
                     );
                     return None;
                 }

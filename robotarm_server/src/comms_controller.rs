@@ -1,89 +1,109 @@
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use tracing::{debug, error, info, trace, warn};
 
-use std::collections::HashMap;
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+use std::{collections::HashMap, time::Duration};
+use tokio::{
+    sync::mpsc::{UnboundedReceiver, UnboundedSender},
+    time::Interval,
+};
 
-use robotarm_protocol::{MotorId, MsgID, SerialCommand, SerialLogMessage, SerialPacket};
+use robotarm_protocol::{
+    MotorId, MsgID, SerialCommand, SerialLogMessage, SerialPacket, server_command::ServerCommand,
+};
 
 pub struct CommsController {
-    // pub rx_command: UnboundedReceiver<SerialCommand>,
-    // pub tx_command: UnboundedSender<SerialCommand>,
+    /// get packets from RS485
+    rs485_rx: UnboundedReceiver<SerialPacket>,
+    /// send packets to RS485
+    rs485_tx: UnboundedSender<SerialPacket>,
 
-    // pub tx_msg: tokio::sync::broadcast::Sender<SerialLogMessage>,
-    // pub rx_msg: tokio::sync::broadcast::S<SerialLogMessage>,
-    pub rs485_rx: UnboundedReceiver<SerialPacket>,
-    pub rs485_tx: UnboundedSender<SerialPacket>,
-
-    pub web_rx: UnboundedReceiver<SerialPacket>,
+    /// get packets from the web clients
+    web_rx: UnboundedReceiver<SerialPacket>,
     /// broadcast because multiple clients may be connected
-    pub web_tx: tokio::sync::broadcast::Sender<SerialPacket>,
+    web_tx: tokio::sync::broadcast::Sender<SerialPacket>,
 
     timeouts: HashMap<u8, Option<robotarm_protocol::Timeout>>,
     // msg_id_counter: MsgID,
+    // motor_status_timers: HashMap<MotorId, Interval>,
+    motor_status_timers_rx: tokio::sync::mpsc::Receiver<MotorId>,
+    motor_status_timers_tx: tokio::sync::mpsc::Sender<MotorId>,
+
+    msg_id_counter: MsgID,
 }
 
 impl CommsController {
-    pub fn new(
+    fn new(
         rs485_rx: UnboundedReceiver<SerialPacket>,
         rs485_tx: UnboundedSender<SerialPacket>,
         web_rx: UnboundedReceiver<SerialPacket>,
         web_tx: tokio::sync::broadcast::Sender<SerialPacket>,
     ) -> Self {
+        let (motor_status_timers_tx, motor_status_timers_rx) = tokio::sync::mpsc::channel(12);
         Self {
-            // rx_command,
-            // tx_command,
-            // tx_msg,
             rs485_rx,
             rs485_tx,
             web_rx,
             web_tx,
             timeouts: HashMap::new(),
-            // msg_id_counter: 0,
+            // motor_status_timers: HashMap::new(),
+            motor_status_timers_rx,
+            motor_status_timers_tx,
+            msg_id_counter: 0,
         }
     }
 
     #[cfg(feature = "rpi")]
     pub async fn init(
-        &mut self,
         port: &str,
         baud_rate: u32,
         websocket_addr: &str,
         //
     ) {
-        let (tx_command, rx_command) = tokio::sync::mpsc::unbounded_channel();
-        // let (tx_msg, rx_msg) = tokio::sync::mpsc::unbounded_channel();
-        let (tx_msg, rx_msg) = tokio::sync::broadcast::channel(32);
+        /// packets from rs485 to control
+        let (tx0_rs485, rx0_rs485) = tokio::sync::mpsc::unbounded_channel::<SerialPacket>();
+        /// packets from control to rs485
+        let (tx1_rs485, rx1_rs485) = tokio::sync::mpsc::unbounded_channel::<SerialPacket>();
 
-        let port = port.to_string();
-        let tx_msg2 = tx_msg.clone();
-        let rs485_handle = tokio::spawn(async move {
-            // let mut rs485 =
-            //     crate::rs485_listener::Rs485Listener::new(rx_command, tx_msg2, port, baud_rate);
-            loop {
-                // if let Err(e) = rs485.listen().await {
-                //     error!("Error in RS485 listener: {:?}", e);
-                // }
-                unimplemented!()
-            }
-        });
+        /// packet from websocket to control
+        let (tx0_web, rx0_web) = tokio::sync::mpsc::unbounded_channel::<SerialPacket>();
+        /// packets from control to websocket
+        let (tx1_web, _) = tokio::sync::broadcast::channel::<SerialPacket>(32);
+
+        let mut rs485 = crate::rs485_listener::Rs485Listener::init(
+            rx1_rs485,
+            tx0_rs485,
+            port.to_string(),
+            baud_rate,
+        );
+
+        tx0_web
+            .send(SerialPacket::Server(ServerCommand::StartRequestTimer {
+                motor_id: MotorId(0),
+                frequency: 1,
+            }))
+            .unwrap();
 
         let server_addr = websocket_addr.to_string();
+        let tx1_web2 = tx1_web.clone();
         let websocket_handle = tokio::spawn(async move {
             let mut websocket_listener = crate::websocket_listener::WebsocketListener {
                 server_addr,
-                tx_command,
-                tx_msg,
+                tx_command: tx0_web,
+                rx_msg: tx1_web2,
             };
             if let Err(e) = websocket_listener.run().await {
                 error!("Error in WebSocket listener: {:?}", e);
             }
         });
 
-        let _ = tokio::join!(rs485_handle, websocket_handle);
+        // let _ = tokio::join!(rs485_handle, websocket_handle);
+
+        let mut control = Self::new(rx0_rs485, tx1_rs485, rx0_web, tx1_web);
+
+        control.control_loop().await;
     }
 
-    pub fn get_timeout(size: usize) -> robotarm_protocol::Timeout {
+    pub fn calc_timeout(size: usize) -> robotarm_protocol::Timeout {
         // debug!("Calculating timeout for size: {}", size);
 
         let bits = size as f32 * 8.;
@@ -99,7 +119,10 @@ impl CommsController {
         time + processing_time
     }
 
-    pub fn calculate_timeout(&mut self, cmd: &SerialCommand) -> Option<robotarm_protocol::Timeout> {
+    fn get_or_calculate_timeout(
+        &mut self,
+        cmd: &SerialCommand,
+    ) -> Option<robotarm_protocol::Timeout> {
         if let Some(timeout) = self.timeouts.get(&cmd.command_index()) {
             *timeout
         } else {
@@ -151,11 +174,88 @@ impl CommsController {
             debug!("size 0 = {}", size0.len());
             debug!("size 1 = {}", size1.len());
 
-            let time = Self::get_timeout(size0.len() + size1.len());
+            let time = Self::calc_timeout(size0.len() + size1.len());
 
             self.timeouts.insert(cmd.command_index(), Some(time));
 
             Some(time)
+        }
+    }
+}
+
+impl CommsController {
+    pub async fn control_loop(&mut self) {
+        loop {
+            tokio::select! {
+                Some(packet) = self.rs485_rx.recv() => self.handle_rs485_packet(packet).await,
+                Some(packet) = self.web_rx.recv() => self.handle_websocket_packet(packet).await,
+                Some(motor_id) = self.motor_status_timers_rx.recv() => self.send_timed_motor_status_request(motor_id).await,
+            }
+        }
+    }
+
+    async fn send_timed_motor_status_request(&mut self, motor_id: MotorId) {
+        let mut cmd = SerialCommand::RequestMotorStatus {
+            motor_id,
+            msg_id: self.msg_id_counter,
+            timeout: 0,
+        };
+        self.msg_id_counter = self.msg_id_counter.wrapping_add(1);
+
+        let timeout = self.get_or_calculate_timeout(&cmd);
+        cmd.set_timeout(timeout.unwrap());
+
+        let _ = self.rs485_tx.send(SerialPacket::Command(cmd));
+    }
+
+    async fn handle_websocket_packet(&mut self, packet: SerialPacket) {
+        match packet {
+            SerialPacket::Server(cmd) => self.handle_server_command(cmd).await,
+            SerialPacket::LogMessage(msg) => {
+                error!("Received log message from websocket: {:?}", msg);
+            }
+            SerialPacket::Command(mut cmd) => {
+                if let Some(_) = cmd.response_expected() {
+                    if let Some(timeout) = self.get_or_calculate_timeout(&cmd) {
+                        cmd.set_timeout(timeout);
+                    }
+                }
+
+                if let Some(_) = cmd.msg_id() {
+                    cmd.set_msg_id(self.msg_id_counter);
+                    self.msg_id_counter = self.msg_id_counter.wrapping_add(1);
+                }
+
+                debug!("Sending command to RS485: {:?}", cmd);
+                let _ = self.rs485_tx.send(SerialPacket::Command(cmd));
+            }
+        }
+    }
+
+    async fn handle_rs485_packet(&mut self, packet: SerialPacket) {
+        // let _ = self.web_tx.send(packet);
+        debug!("ignoring serial packet from RS485");
+    }
+
+    async fn handle_server_command(&mut self, cmd: ServerCommand) {
+        error!("TODO: Handle server command: {:?}", cmd);
+        match cmd {
+            ServerCommand::StartRequestTimer {
+                motor_id,
+                frequency,
+            } => {
+                let mut interval =
+                    tokio::time::interval(Duration::from_micros(1_000_000 / frequency as u64));
+                // self.motor_status_timers.insert(motor_id, interval);
+
+                let tx = self.motor_status_timers_tx.clone();
+                tokio::spawn(async move {
+                    loop {
+                        interval.tick().await;
+                        let _ = tx.send(motor_id);
+                    }
+                });
+            }
         }
     }
 }

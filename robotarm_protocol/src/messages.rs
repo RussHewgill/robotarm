@@ -201,4 +201,16 @@ impl SerialLogMessage {
             SerialLogMessage::EncoderCalibrationData { msg_id, .. } => *msg_id,
         }
     }
+
+    pub fn set_msg_id(&mut self, msg_id: MsgID) {
+        match self {
+            SerialLogMessage::HandshakeResponse { msg_id: m, .. } => *m = msg_id,
+            SerialLogMessage::PingResponse { msg_id: m, .. } => *m = msg_id,
+            SerialLogMessage::MotorsConfigs { msg_id: m, .. } => *m = msg_id,
+            SerialLogMessage::MotorStatus { msg_id: m, .. } => *m = msg_id,
+            SerialLogMessage::ADRCStatus { msg_id: m, .. } => *m = msg_id,
+            SerialLogMessage::ADRCDebugData { msg_id: m, .. } => *m = msg_id,
+            SerialLogMessage::EncoderCalibrationData { msg_id: m, .. } => *m = msg_id,
+        }
+    }
 }
