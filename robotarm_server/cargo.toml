@@ -33,7 +33,7 @@ tokio = { version = "1.54.1", features = ["full"] }
 futures-util = "0.3.34"
 
 # tungstenite = "0.30.0"
-tokio-tungstenite = { version = "0.30.0", features = [] }
+tokio-tungstenite = { version = "0.30.0", features = ["handshake"] }
 
 # tokio-serial = { version = "5.5.0", features = [] }
 serialport = { version = "4.10.1", default-features = false, features = [] }

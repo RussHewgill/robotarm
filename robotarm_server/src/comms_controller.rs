@@ -53,7 +53,7 @@ impl CommsController {
     }
 
     #[cfg(feature = "rpi")]
-    pub async fn init(
+    pub fn init(
         port: &str,
         baud_rate: u32,
         websocket_addr: &str,
@@ -76,31 +76,40 @@ impl CommsController {
             baud_rate,
         );
 
-        tx0_web
-            .send(SerialPacket::Server(ServerCommand::StartRequestTimer {
-                motor_id: MotorId(0),
-                frequency: 1,
-            }))
+        // tx0_web
+        //     .send(SerialPacket::Server(ServerCommand::StartRequestTimer {
+        //         motor_id: MotorId(0),
+        //         frequency: 1,
+        //     }))
+        //     .unwrap();
+
+        // let _ = tokio::join!(rs485_handle, websocket_handle);
+
+        // let rt = tokio::runtime::Runtime::new()?;
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
             .unwrap();
 
         let server_addr = websocket_addr.to_string();
         let tx1_web2 = tx1_web.clone();
-        let websocket_handle = tokio::spawn(async move {
-            let mut websocket_listener = crate::websocket_listener::WebsocketListener {
-                server_addr,
-                tx_command: tx0_web,
-                rx_msg: tx1_web2,
-            };
-            if let Err(e) = websocket_listener.run().await {
-                error!("Error in WebSocket listener: {:?}", e);
-            }
+        rt.block_on(async {
+            let websocket_handle = tokio::spawn(async move {
+                let mut websocket_listener = crate::websocket_listener::WebsocketListener {
+                    server_addr,
+                    tx_command: tx0_web,
+                    rx_msg: tx1_web2,
+                };
+                if let Err(e) = websocket_listener.run().await {
+                    error!("Error in WebSocket listener: {:?}", e);
+                }
+            });
+
+            let mut control = Self::new(rx0_rs485, tx1_rs485, rx0_web, tx1_web);
+
+            control.control_loop().await;
         });
-
-        // let _ = tokio::join!(rs485_handle, websocket_handle);
-
-        let mut control = Self::new(rx0_rs485, tx1_rs485, rx0_web, tx1_web);
-
-        control.control_loop().await;
     }
 
     pub fn calc_timeout(size: usize) -> robotarm_protocol::Timeout {

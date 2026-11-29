@@ -40,6 +40,8 @@ pub struct Rs485Listener {
     raw_buf: [u8; 1024],
     accum: postcard::accumulator::CobsAccumulator<1024>,
 
+    pin: rpi_pal::gpio::OutputPin,
+
     state: Rs485State,
 }
 
@@ -60,6 +62,9 @@ impl Rs485Listener {
             //     libc::sched_setscheduler(0, libc::SCHED_FIFO, &param);
             // }
 
+            let gpio = rpi_pal::gpio::Gpio::new().unwrap();
+            let mut pin = gpio.get(4).unwrap().into_output();
+
             let mut listener = Self {
                 rx,
                 tx,
@@ -68,6 +73,7 @@ impl Rs485Listener {
                 bytes: BytesMut::new(),
                 raw_buf: [0; 1024],
                 accum: postcard::accumulator::CobsAccumulator::new(),
+                pin,
                 state: Rs485State::Idle,
             };
 
@@ -147,6 +153,7 @@ impl Rs485Listener {
         let packet = robotarm_protocol::serialize_std(SerialPacket::Command(cmd))
             .context("Failed to serialize command")?;
 
+        self.pin.set_high();
         match port.write_all(&packet) {
             Ok(()) => {
                 if let Some((id, msg_id, timeout)) = cmd.response_expected() {
@@ -163,10 +170,18 @@ impl Rs485Listener {
                 }
             }
             Err(e) => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                self.pin.set_low();
                 error!("Error writing to serial port: {:?}", e);
                 bail!("Error writing to serial port: {:?}", e);
             }
         }
+
+        // std::thread::sleep(std::time::Duration::from_millis(50));
+        if let Err(e) = port.flush() {
+            error!("Error flushing serial port: {:?}", e);
+        }
+        self.pin.set_low();
 
         // unimplemented!()
         Ok(())

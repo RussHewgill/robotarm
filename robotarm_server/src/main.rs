@@ -48,32 +48,6 @@ fn main() {
     //
 }
 
-/// RS485 test
-fn main() {
-    logging::init_logs();
-
-    debug!("Starting RS485 test");
-
-    let port = "/dev/ttyAMA0";
-    let baud_rate = robotarm_protocol::BAUD_RATE;
-
-    let mut port = serial2::SerialPort::open(port, baud_rate).unwrap();
-
-    let gpio = rpi_pal::gpio::Gpio::new().unwrap();
-    let mut pin = gpio.get(4).unwrap().into_output();
-
-    loop {
-        pin.set_high();
-        port.write_all(&[1, 2, 3, 4]).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        pin.set_low();
-
-        std::thread::sleep(std::time::Duration::from_millis(1000));
-    }
-
-    //
-}
-
 /// MARK: Main
 // #[tokio::main]
 #[cfg(feature = "nope")]
@@ -147,7 +121,10 @@ async fn main() -> Result<()> {
         baud_rate,
     );
 
-    //
+    // let gpio = rpi_pal::gpio::Gpio::new().unwrap();
+    // let mut pin = gpio.get(4).unwrap().into_output();
+
+    // pin.set_high();
 
     // rs485.listen().await.unwrap();
 
@@ -295,45 +272,74 @@ async fn main() -> Result<()> {
 }
 
 /// Main
-// #[tokio::main]
-#[cfg(feature = "nope")]
-async fn main() -> Result<()> {
+// #[cfg(feature = "nope")]
+fn main() -> Result<()> {
     logging::init_logs();
 
     debug!("Starting");
 
-    tokio::spawn(async move {
-        loop {
-            //
-        }
-    });
+    let port = "/dev/ttyAMA0";
+    let baud_rate = robotarm_protocol::BAUD_RATE;
 
-    let state =
-        websocket_server::PeerMap::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+    crate::comms_controller::CommsController::init(port, baud_rate, SERVER_ADDR);
 
-    let try_socket = TcpListener::bind(&SERVER_ADDR).await;
-    let listener = try_socket.expect("Failed to bind");
-    info!("Listening on: {}", SERVER_ADDR);
+    // let Ok(listener) = TcpListener::bind(&SERVER_ADDR).await else {
+    //     error!("Failed to bind to server address: {}", &SERVER_ADDR);
+    //     bail!("Failed to bind to server address: {}", &SERVER_ADDR);
+    // };
+    // info!("Listening on: {}", SERVER_ADDR);
 
-    while let Ok((stream, _)) = listener.accept().await {
-        tokio::spawn(websocket_server::accept_connection(stream));
-    }
+    // while let Ok((stream, _)) = listener.accept().await {
+    //     tokio::spawn(async move { accept_connection(stream).await });
+    // }
 
-    // rs485 test
-    {
-        // yellow:  GPIO 14, TX
-        // orange:  GPIO 15, RX
-        // red:     GPIO 18, EN
+    // let cmd = robotarm_protocol::SerialCommand::RequestMotorStatus {
+    //     motor_id: robotarm_protocol::MotorId(0),
+    //     msg_id: 0,
+    //     timeout: 0,
+    // };
+    // let val = robotarm_protocol::SerialPacket::Command(cmd);
 
-        // let port = "/dev/ttyS0";
+    // let buf = robotarm_protocol::serialize_std(val.clone()).unwrap();
+    // debug!("buf: {:02x?}", buf);
 
-        // let mut port = tokio_serial::new(port, 9600).open_native_async()?;
+    // let mut buf = postcard::to_stdvec(&val).unwrap();
+    // debug!("buf0: {:02x?}", buf);
 
-        // port.set_exclusive(false)
-        //     .expect("Unable to set serial port exclusive to false");
+    // let crc = robotarm_protocol::CRC.checksum(&buf);
+    // let crc = crc.to_le_bytes();
+    // debug!("crc: {:02x?}", crc);
 
-        //
-    }
+    // buf.extend_from_slice(&crc);
+    // let buf2 = postcard::to_stdvec_cobs(&buf).unwrap();
+    // debug!("buf2: {:02x?}", buf2);
 
     Ok(())
+}
+
+async fn accept_connection(stream: tokio::net::TcpStream) {
+    let addr = stream
+        .peer_addr()
+        .expect("connected streams should have a peer address");
+    let ws_stream = tokio_tungstenite::accept_async(stream)
+        .await
+        .expect("Error during the websocket handshake occurred");
+    info!("New WebSocket connection: {}", addr);
+
+    let (mut write, mut read) = futures_util::StreamExt::split(ws_stream);
+
+    loop {
+        if let Some(msg) = futures_util::StreamExt::next(&mut read).await {
+            match msg {
+                Ok(msg) => {
+                    info!("Received message: {:?}", msg);
+                }
+                Err(e) => {
+                    error!("Error receiving message: {:?}", e);
+                }
+            }
+        }
+    }
+
+    //
 }

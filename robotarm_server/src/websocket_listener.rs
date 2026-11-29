@@ -30,7 +30,7 @@ impl WebsocketListener {
         while let Ok((stream, _)) = listener.accept().await {
             let tx_command = self.tx_command.clone();
             let rx_msg = self.rx_msg.subscribe();
-            tokio::spawn(async move { Self::accept_connection(tx_command, rx_msg, stream) });
+            tokio::spawn(async move { Self::accept_connection(tx_command, rx_msg, stream).await });
         }
 
         unimplemented!()
@@ -75,22 +75,34 @@ impl WebsocketListener {
                 },
                 cmd = read.next() => match cmd {
                     Some(Ok(Message::Binary(bytes))) => {
-                        let crc0 = u16::from_le_bytes(
-                            bytes[bytes.len() - robotarm_protocol::CRC_SIZE..]
+
+                        let mut bytes = bytes.to_vec();
+
+                        let Ok(buf) = postcard::from_bytes_cobs::<Vec<u8>>(&mut bytes[..]) else {
+                            error!("Failed to deserialize message");
+                            continue;
+                        };
+
+                        let crc0 = robotarm_protocol::CRCType::from_le_bytes(
+                            buf[buf.len() - robotarm_protocol::CRC_SIZE..]
                                 .try_into()
                                 .unwrap(),
                         );
 
+                        let data = &buf[..buf.len() - robotarm_protocol::CRC_SIZE];
                         let crc1 = robotarm_protocol::CRC
-                            .checksum(&bytes[..bytes.len() - robotarm_protocol::CRC_SIZE]);
+                            .checksum(data);
 
                         if crc0 != crc1 {
                             error!("CRC mismatch: expected {:04x}, got {:04x}", crc1, crc0);
+                            let buf = bytes.iter().as_slice();
+                            debug!("Received bytes: {:02x?}", buf);
+                            debug!("data: {:02x?}", data.iter().as_slice());
                             continue;
                         }
 
-                        let mut buf = bytes[..bytes.len() - robotarm_protocol::CRC_SIZE].to_vec();
-                        let msg: Result<SerialPacket, _> = postcard::from_bytes_cobs(&mut buf);
+                        let mut buf = buf[..buf.len() - robotarm_protocol::CRC_SIZE].to_vec();
+                        let msg: Result<SerialPacket, _> = postcard::from_bytes(&buf);
 
                         match msg {
                             Ok(cmd) => {
