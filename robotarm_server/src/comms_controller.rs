@@ -25,8 +25,8 @@ pub struct CommsController {
     timeouts: HashMap<u8, Option<robotarm_protocol::Timeout>>,
     // msg_id_counter: MsgID,
     // motor_status_timers: HashMap<MotorId, Interval>,
-    motor_status_timers_rx: tokio::sync::mpsc::Receiver<MotorId>,
-    motor_status_timers_tx: tokio::sync::mpsc::Sender<MotorId>,
+    motor_status_timers_rx: tokio::sync::mpsc::Receiver<(MotorId, bool, bool)>,
+    motor_status_timers_tx: tokio::sync::mpsc::Sender<(MotorId, bool, bool)>,
 
     msg_id_counter: MsgID,
 }
@@ -69,6 +69,8 @@ impl CommsController {
         /// packets from control to websocket
         let (tx1_web, _) = tokio::sync::broadcast::channel::<SerialPacket>(32);
 
+        // let test_tx = tx0_rs485.clone();
+
         let mut rs485 = crate::rs485_listener::Rs485Listener::init(
             rx1_rs485,
             tx0_rs485,
@@ -76,16 +78,6 @@ impl CommsController {
             baud_rate,
         );
 
-        // tx0_web
-        //     .send(SerialPacket::Server(ServerCommand::StartRequestTimer {
-        //         motor_id: MotorId(0),
-        //         frequency: 1,
-        //     }))
-        //     .unwrap();
-
-        // let _ = tokio::join!(rs485_handle, websocket_handle);
-
-        // let rt = tokio::runtime::Runtime::new()?;
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -105,6 +97,23 @@ impl CommsController {
                     error!("Error in WebSocket listener: {:?}", e);
                 }
             });
+
+            // tokio::spawn(async move {
+            //     let mut n = 0;
+            //     loop {
+            //         let packet = SerialPacket::LogMessage(SerialLogMessage::MotorStatus {
+            //             motor_id: MotorId(n),
+            //             timestamp: std::time::Instant::now().elapsed().as_micros() as u64,
+            //             msg_id: n as MsgID,
+            //             position: 0.,
+            //             output_position: 0.,
+            //             velocity: 0.,
+            //         });
+            //         n = (n + 1) % 255;
+            //         test_tx.send(packet).unwrap();
+            //         tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+            //     }
+            // });
 
             let mut control = Self::new(rx0_rs485, tx1_rs485, rx0_web, tx1_web);
 
@@ -146,6 +155,7 @@ impl CommsController {
                     msg_id: MsgID::MAX,
                     position: 0.,
                     output_position: 0.,
+                    velocity: 0.,
                 },
                 SerialCommand::RequestSettings { .. } => {
                     // absolute worst case?
@@ -180,10 +190,12 @@ impl CommsController {
             )
             .unwrap();
 
-            debug!("size 0 = {}", size0.len());
-            debug!("size 1 = {}", size1.len());
+            // debug!("size 0 = {}", size0.len());
+            // debug!("size 1 = {}", size1.len());
 
             let time = Self::calc_timeout(size0.len() + size1.len());
+
+            let time = time + 1500;
 
             self.timeouts.insert(cmd.command_index(), Some(time));
 
@@ -198,23 +210,47 @@ impl CommsController {
             tokio::select! {
                 Some(packet) = self.rs485_rx.recv() => self.handle_rs485_packet(packet).await,
                 Some(packet) = self.web_rx.recv() => self.handle_websocket_packet(packet).await,
-                Some(motor_id) = self.motor_status_timers_rx.recv() => self.send_timed_motor_status_request(motor_id).await,
+                Some((motor_id, send_motor_status, send_adrc_status)) = self.motor_status_timers_rx.recv() => {
+                    self.send_timed_motor_status_request(motor_id, send_motor_status, send_adrc_status).await;
+                    //
+                }
             }
         }
     }
 
-    async fn send_timed_motor_status_request(&mut self, motor_id: MotorId) {
-        let mut cmd = SerialCommand::RequestMotorStatus {
-            motor_id,
-            msg_id: self.msg_id_counter,
-            timeout: 0,
-        };
-        self.msg_id_counter = self.msg_id_counter.wrapping_add(1);
+    async fn send_timed_motor_status_request(
+        &mut self,
+        motor_id: MotorId,
+        send_motor_status: bool,
+        send_adrc_status: bool,
+    ) {
+        if send_motor_status {
+            let mut cmd = SerialCommand::RequestMotorStatus {
+                motor_id,
+                msg_id: self.msg_id_counter,
+                timeout: 0,
+            };
+            self.msg_id_counter = self.msg_id_counter.wrapping_add(1);
 
-        let timeout = self.get_or_calculate_timeout(&cmd);
-        cmd.set_timeout(timeout.unwrap());
+            let timeout = self.get_or_calculate_timeout(&cmd);
+            cmd.set_timeout(timeout.unwrap());
 
-        let _ = self.rs485_tx.send(SerialPacket::Command(cmd));
+            let _ = self.rs485_tx.send(SerialPacket::Command(cmd));
+        }
+
+        if send_adrc_status {
+            let mut cmd = SerialCommand::RequestADRCStatus {
+                motor_id,
+                msg_id: self.msg_id_counter,
+                timeout: 0,
+            };
+            self.msg_id_counter = self.msg_id_counter.wrapping_add(1);
+
+            let timeout = self.get_or_calculate_timeout(&cmd);
+            cmd.set_timeout(timeout.unwrap());
+
+            let _ = self.rs485_tx.send(SerialPacket::Command(cmd));
+        }
     }
 
     async fn handle_websocket_packet(&mut self, packet: SerialPacket) {
@@ -242,17 +278,20 @@ impl CommsController {
     }
 
     async fn handle_rs485_packet(&mut self, packet: SerialPacket) {
-        // let _ = self.web_tx.send(packet);
-        debug!("ignoring serial packet from RS485");
+        // debug!("forwarding serial packet from RS485 to websocket");
+        let _ = self.web_tx.send(packet);
     }
 
     async fn handle_server_command(&mut self, cmd: ServerCommand) {
-        error!("TODO: Handle server command: {:?}", cmd);
+        // error!("TODO: Handle server command: {:?}", cmd);
         match cmd {
             ServerCommand::StartRequestTimer {
                 motor_id,
                 frequency,
+                send_motor_status,
+                send_adrc_status,
             } => {
+                debug!("Starting request timer for motor_id: {:?}", motor_id);
                 let mut interval =
                     tokio::time::interval(Duration::from_micros(1_000_000 / frequency as u64));
                 // self.motor_status_timers.insert(motor_id, interval);
@@ -261,7 +300,12 @@ impl CommsController {
                 tokio::spawn(async move {
                     loop {
                         interval.tick().await;
-                        let _ = tx.send(motor_id);
+                        // debug!("Request timer tick for motor_id: {:?}", motor_id);
+
+                        tx.send((motor_id, send_motor_status, send_adrc_status))
+                            .await
+                            .unwrap();
+                        // let _ = tx.send((motor_id, send_motor_status, send_adrc_status)).await;
                     }
                 });
             }

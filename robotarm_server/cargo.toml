@@ -36,7 +36,7 @@ futures-util = "0.3.34"
 tokio-tungstenite = { version = "0.30.0", features = ["handshake"] }
 
 # tokio-serial = { version = "5.5.0", features = [] }
-serialport = { version = "4.10.1", default-features = false, features = [] }
+# serialport = { version = "4.10.1", default-features = false, features = [] }
 
 rpi-pal = { version = "0.22.3", features = [], optional = true }
 

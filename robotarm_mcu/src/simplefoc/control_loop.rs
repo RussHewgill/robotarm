@@ -600,14 +600,34 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
             // .await;
         }
 
-        self.debug = false;
+        // self.debug = false;
 
         //
     }
 
     /// if request command has been recieved, send reply
-    pub async fn debug_loop(&mut self) {
-        //
+    pub async fn debug_loop(&mut self, t_us: u64) {
+        while let Some(cmd) = self.debug_queue.pop_front() {
+            match cmd {
+                SerialCommand::RequestMotorStatus {
+                    motor_id,
+                    msg_id,
+                    timeout,
+                } => {
+                    let msg = robotarm_protocol::SerialLogMessage::MotorStatus {
+                        motor_id,
+                        timestamp: t_us,
+                        msg_id,
+                        position: self.get_mechanical_angle(),
+                        output_position: 0.,
+                        velocity: self.shaft_velocity,
+                    };
+
+                    self.logger.send_log_msg(msg);
+                }
+                _ => {}
+            }
+        }
     }
 }
 

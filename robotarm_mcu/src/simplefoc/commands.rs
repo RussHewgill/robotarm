@@ -67,6 +67,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         while let Ok(cmd) = self.logger.recv() {
             self.run_command(cmd);
         }
+        // crate::comms::CMD_READY.store(false, core::sync::atomic::Ordering::Relaxed);
     }
 
     fn set_config(&mut self, config: robotarm_protocol::MotorConfigValue) {
@@ -130,11 +131,14 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
             return;
         }
 
-        #[cfg(feature = "nope")]
+        // #[cfg(feature = "nope")]
         match cmd {
-            SerialCommand::ZeroPosition { id } => {
-                debug!("Received ZeroPosition command: id: {}", id);
-                self.encoder.reset_position();
+            SerialCommand::RequestMotorStatus {
+                motor_id,
+                msg_id,
+                timeout,
+            } => {
+                let _ = self.debug_queue.push_back(cmd);
             }
             _ => {
                 // debug!("Received command: {:?}", cmd);

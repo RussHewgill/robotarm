@@ -6,5 +6,11 @@ use crate::MotorId;
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, MaxSize)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum ServerCommand {
-    StartRequestTimer { motor_id: MotorId, frequency: u32 },
+    // Ping,
+    StartRequestTimer {
+        motor_id: MotorId,
+        frequency: u32,
+        send_motor_status: bool,
+        send_adrc_status: bool,
+    },
 }

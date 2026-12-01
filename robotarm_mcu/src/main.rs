@@ -1732,8 +1732,8 @@ async fn main(spawner: Spawner) {
 }
 
 // RS485 comms test
-// #[cfg(feature = "nope")]
-#[cortex_m_rt::entry]
+#[cfg(feature = "nope")]
+// #[cortex_m_rt::entry]
 fn main() -> ! {
     let p = embassy_rp::init(Default::default());
 
@@ -1782,21 +1782,6 @@ fn main() -> ! {
         //         error!("Failed to read UART byte: {:?}", e);
         //     }
         // }
-    }
-
-    // let mut n = 0;
-    #[cfg(feature = "nope")]
-    loop {
-        debug!("Sending, n = {}", n);
-        match rs485.send(&[n]).await {
-            Ok(_) => {}
-            Err(e) => {
-                error!("Failed to send RS485 byte: {:?}", e);
-            }
-        }
-        n += 1;
-
-        Timer::after_millis(1000).await;
     }
 
     // let mut x = 0;
@@ -2480,8 +2465,8 @@ async fn main(spawner: Spawner) {
 }
 
 /// MARK: Main
-#[cfg(feature = "nope")]
-// #[cortex_m_rt::entry]
+// #[cfg(feature = "nope")]
+#[cortex_m_rt::entry]
 fn main() -> ! {
     let p = embassy_rp::init(Default::default());
 
@@ -2501,16 +2486,14 @@ fn main() -> ! {
         memory
     };
 
-    let motor_id = memory
-        .load_id()
-        .unwrap_or(robotarm_protocol::MotorId::UNSET);
+    warn!("Skipping loading from memory");
+    // let motor_id = memory
+    //     .load_id()
+    //     .unwrap_or(robotarm_protocol::MotorId::UNSET);
 
-    // #[cfg(feature = "nope")]
-    let spi_bus1 = {
-        // let miso = p.PIN_12;
-        // let mosi = p.PIN_15;
-        // let sck = p.PIN_14;
+    let motor_id = robotarm_protocol::MotorId(0);
 
+    let spi_bus = {
         let miso = p.PIN_4;
         let mosi = p.PIN_3;
         let sck = p.PIN_2;
@@ -2526,49 +2509,21 @@ fn main() -> ! {
             embassy_rp::spi::Config::default(),
         );
 
-        // static SPI_BUS1: StaticCell<hardware::Spi1Bus> = StaticCell::new();
-        // let spi_bus = hardware::SPI_BUS1.init(embassy_sync::mutex::Mutex::new(spi));
-        let spi_bus = hardware::SPI_BUS0.init(embassy_sync::mutex::Mutex::new(spi));
-        spi_bus
-    };
-
-    #[cfg(feature = "nope")]
-    let spi_bus0 = {
-        let miso = p.PIN_20;
-        let mosi = p.PIN_19;
-
-        let sck = p.PIN_18;
-        // let cs = p.PIN_21;
-
-        let spi = embassy_rp::spi::Spi::new(
-            p.SPI0,
-            sck,
-            mosi,
-            miso,
-            p.DMA_CH0,
-            p.DMA_CH1,
-            Irqs,
-            embassy_rp::spi::Config::default(),
-        );
-
-        // static SPI_BUS0: StaticCell<hardware::Spi0Bus> = StaticCell::new();
         let spi_bus = hardware::SPI_BUS0.init(embassy_sync::mutex::Mutex::new(spi));
         spi_bus
     };
 
     let output_encoder0 = ();
 
-    // #[cfg(feature = "nope")]
     let encoder = {
-        let cs = embassy_rp::gpio::Output::new(p.PIN_13, embassy_rp::gpio::Level::High);
+        let cs = embassy_rp::gpio::Output::new(p.PIN_1, embassy_rp::gpio::Level::High);
 
         let spi_cfg = embassy_rp::spi::Config::default();
 
         let mut spi_dev = embassy_embedded_hal::shared_bus::asynch::spi::SpiDeviceWithConfig::new(
-            spi_bus1, cs, spi_cfg,
+            spi_bus, cs, spi_cfg,
         );
 
-        // crate::hardware::mt_6701_ssi::MT6701::new(spi_dev)
         crate::hardware::mt6816::Mt6816::new(spi_dev)
     };
 
@@ -2613,6 +2568,28 @@ fn main() -> ! {
     let comms = comms::logger::CommsLogger::new();
 
     // let pre_foc = PreFOC::new(encoder, None::<()>, pwm_driver1, usb);
+
+    let motor = simplefoc::bldc::BLDCMotor::new(
+        11,         // pole pairs
+        Some(2.8),  // phase resistance
+        Some(100.), // motor kv
+        None,
+    );
+
+    let mut foc = crate::simplefoc::foc_types::SimpleFOC::new(
+        encoder, None::<()>, pwm_driver, motor, comms, memory,
+    );
+
+    // test config
+    {
+        foc.id = motor_id;
+        foc.set_encoder_direction(simplefoc::types::SensorDirection::CCW);
+        foc.set_zero_electric_angle(0.);
+        foc.state_observer.set_rotor_inertia(50. * 1e-7);
+        foc.state_observer.set_speed_factor(100.);
+        foc.state_observer.set_observer_bandwidth(150.);
+        foc.state_observer.set_controller_bandwidth(30.);
+    }
 
     // second core runs rs485
     // #[cfg(feature = "nope")]
@@ -2660,8 +2637,7 @@ fn main() -> ! {
 
     let executor0 = init::EXECUTOR0.init(embassy_executor::Executor::new());
     executor0.run(|spawner| {
-
-        // spawner.spawn(crate::init::core0_task(spawner, pre_foc).unwrap());
+        spawner.spawn(crate::init::core1_task(foc, None).unwrap());
     });
 }
 

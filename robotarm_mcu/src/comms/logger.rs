@@ -2,16 +2,16 @@ use defmt::{debug, error, info};
 
 use embassy_sync::channel::TryReceiveError;
 
-use crate::comms::{CMD_CHAN0, CommsMutex, LOG_CHAN};
+use crate::comms::{CMD_CHAN0, CommsMutex0, CommsMutex1, LOG_CHAN};
 
 /// owned by FOC loop task
 #[derive(Clone)]
 pub struct CommsLogger {
     /// MCU recieves command from USB task
-    rx0: embassy_sync::channel::Receiver<'static, CommsMutex, robotarm_protocol::SerialCommand, 5>,
+    rx0: embassy_sync::channel::Receiver<'static, CommsMutex1, robotarm_protocol::SerialCommand, 5>,
     // rx1: embassy_sync::channel::Receiver<'static, UsbMutex, robotarm_protocol::SerialCommand, 5>,
     /// MCU sends log to USB task
-    tx: embassy_sync::channel::Sender<'static, CommsMutex, robotarm_protocol::SerialLogMessage, 5>,
+    tx: embassy_sync::channel::Sender<'static, CommsMutex0, robotarm_protocol::SerialLogMessage, 5>,
     // status: embassy_sync::signal::Signal<>
     // status: embassy_sync::signal::Signal<CommsMutex, crate::hardware::LED::LEDState>,
 }

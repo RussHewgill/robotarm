@@ -3,7 +3,7 @@ use defmt::{debug, error, info, warn};
 use embassy_time::{Instant, Timer};
 use postcard::accumulator::FeedResult;
 
-use crate::comms::{CommsMutex, logger::CommsLogger};
+use crate::comms::{CommsMutex0, CommsMutex1, logger::CommsLogger};
 use robotarm_protocol::{MotorId, MsgID, SerialCommand, SerialLogMessage, SerialPacket};
 
 enum CommsState {
@@ -14,10 +14,11 @@ enum CommsState {
 pub struct Rs485Comms {
     state: CommsState,
     rs485: crate::hardware::sp3485::Sp3485,
-    cmd_tx: embassy_sync::channel::Sender<'static, CommsMutex, robotarm_protocol::SerialCommand, 5>,
+    cmd_tx:
+        embassy_sync::channel::Sender<'static, CommsMutex1, robotarm_protocol::SerialCommand, 5>,
     log_rx: embassy_sync::channel::Receiver<
         'static,
-        CommsMutex,
+        CommsMutex0,
         robotarm_protocol::SerialLogMessage,
         5,
     >,
@@ -50,6 +51,8 @@ impl Rs485Comms {
 
             match self.log_rx.try_receive() {
                 Ok(msg) => {
+                    // debug!("Sending response: {:?}", msg);
+
                     let msg_id2 = msg.msg_id();
 
                     if msg_id2 != msg_id {
@@ -65,10 +68,10 @@ impl Rs485Comms {
                             if let Err(e) = self.rs485.send(&self.send_buf[..len]).await {
                                 error!("Failed to send log message: {:?}", e);
                             } else {
-                                debug!(
-                                    "Log message sent successfully, setting to RxOnly, elapsed: {:?}",
-                                    t0.elapsed().as_micros() as u64
-                                );
+                                // debug!(
+                                //     "Log message sent successfully, setting to RxOnly, elapsed: {:?}",
+                                //     t0.elapsed().as_micros() as u64
+                                // );
                                 self.state = CommsState::RxOnly;
                                 return;
                             }
@@ -157,7 +160,7 @@ impl Rs485Comms {
                     _ => return None,
                 };
 
-                debug!("Got command: {:?}", cmd);
+                // debug!("Got command: {:?}", cmd);
 
                 if !cmd.is_broadcast() && !cmd.is_handshake() && cmd.motor_id() != self.motor_id {
                     error!(
@@ -168,9 +171,7 @@ impl Rs485Comms {
                 }
 
                 if let Some((id, msg_id, timeout)) = cmd.response_expected() {
-                    // debug!("timeout for server: {}", timeout_server);
-                    // debug!("timeout for motor:  {}", timeout_motor);
-                    debug!("Setting timeout for response: {}", timeout);
+                    // debug!("Setting timeout for response: {}", timeout);
                     let now = Instant::now();
                     self.state = CommsState::Responding(
                         msg_id,
@@ -199,7 +200,11 @@ impl Rs485Comms {
 
                 loop {
                     match self.cmd_tx.try_send(cmd) {
-                        Ok(()) => return Some(()),
+                        Ok(()) => {
+                            // crate::comms::CMD_READY
+                            //     .store(true, core::sync::atomic::Ordering::Relaxed);
+                            return Some(());
+                        }
                         Err(e) => {
                             error!("Failed to send command to main task, retrying...");
                             if retries >= 5 {
@@ -228,7 +233,8 @@ impl Rs485Comms {
     }
 }
 
-#[embassy_executor::task]
+// #[embassy_executor::task]
+#[cfg(feature = "nope")]
 pub async fn rs485_test_response_task(mut logger: CommsLogger) -> ! {
     let freq = 10_000;
     // let mut ticker = embassy_time::Ticker::every(embassy_time::Duration::from_hz(freq));
@@ -276,10 +282,15 @@ pub async fn rs485_test_response_task(mut logger: CommsLogger) -> ! {
 pub async fn rs485_logger_task(
     // mut usb_monitor: UsbMonitor,
     rs485: crate::hardware::sp3485::Sp3485,
-    cmd_tx: embassy_sync::channel::Sender<'static, CommsMutex, robotarm_protocol::SerialCommand, 5>,
+    cmd_tx: embassy_sync::channel::Sender<
+        'static,
+        CommsMutex1,
+        robotarm_protocol::SerialCommand,
+        5,
+    >,
     log_rx: embassy_sync::channel::Receiver<
         'static,
-        CommsMutex,
+        CommsMutex0,
         robotarm_protocol::SerialLogMessage,
         5,
     >,

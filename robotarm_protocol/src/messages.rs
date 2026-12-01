@@ -141,8 +141,8 @@ pub enum SerialLogMessage {
         msg_id: MsgID,
         position: f32,
         // velocity: Option<f32>,
-        // velocity: f32,
         output_position: f32,
+        velocity: f32,
     },
     ADRCStatus {
         motor_id: MotorId,

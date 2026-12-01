@@ -48,7 +48,6 @@ fn main() {
     //
 }
 
-/// MARK: Main
 // #[tokio::main]
 #[cfg(feature = "nope")]
 async fn main() -> Result<()> {
@@ -158,6 +157,7 @@ async fn main() -> Result<()> {
             msg_id: MsgID::MAX,
             position: 0.,
             output_position: 0.,
+            velocity: 0.,
         };
 
         let size0 = robotarm_protocol::serialize_std(robotarm_protocol::SerialPacket::Command(cmd))
@@ -171,7 +171,7 @@ async fn main() -> Result<()> {
 
         let timeout = CommsController::calc_timeout(size0.len() + size1.len());
 
-        let timeout = timeout * 10;
+        let timeout = timeout * 100;
 
         // debug!("Timeout for baud rate {}: {}", baud_rate, timeout);
 
@@ -193,6 +193,10 @@ async fn main() -> Result<()> {
 
         // debug!("Sending command, timeout: {:?} us", timeout);
         tx1_rs485.send(SerialPacket::Command(cmd)).unwrap();
+
+        // while let Some(packet) = rx0_rs485.recv().await {
+        //     debug!("Received packet from RS485: {:?}", packet);
+        // }
 
         tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
     }
@@ -271,7 +275,7 @@ async fn main() -> Result<()> {
     // Ok(())
 }
 
-/// Main
+/// MARK: Main
 // #[cfg(feature = "nope")]
 fn main() -> Result<()> {
     logging::init_logs();
@@ -283,63 +287,5 @@ fn main() -> Result<()> {
 
     crate::comms_controller::CommsController::init(port, baud_rate, SERVER_ADDR);
 
-    // let Ok(listener) = TcpListener::bind(&SERVER_ADDR).await else {
-    //     error!("Failed to bind to server address: {}", &SERVER_ADDR);
-    //     bail!("Failed to bind to server address: {}", &SERVER_ADDR);
-    // };
-    // info!("Listening on: {}", SERVER_ADDR);
-
-    // while let Ok((stream, _)) = listener.accept().await {
-    //     tokio::spawn(async move { accept_connection(stream).await });
-    // }
-
-    // let cmd = robotarm_protocol::SerialCommand::RequestMotorStatus {
-    //     motor_id: robotarm_protocol::MotorId(0),
-    //     msg_id: 0,
-    //     timeout: 0,
-    // };
-    // let val = robotarm_protocol::SerialPacket::Command(cmd);
-
-    // let buf = robotarm_protocol::serialize_std(val.clone()).unwrap();
-    // debug!("buf: {:02x?}", buf);
-
-    // let mut buf = postcard::to_stdvec(&val).unwrap();
-    // debug!("buf0: {:02x?}", buf);
-
-    // let crc = robotarm_protocol::CRC.checksum(&buf);
-    // let crc = crc.to_le_bytes();
-    // debug!("crc: {:02x?}", crc);
-
-    // buf.extend_from_slice(&crc);
-    // let buf2 = postcard::to_stdvec_cobs(&buf).unwrap();
-    // debug!("buf2: {:02x?}", buf2);
-
     Ok(())
-}
-
-async fn accept_connection(stream: tokio::net::TcpStream) {
-    let addr = stream
-        .peer_addr()
-        .expect("connected streams should have a peer address");
-    let ws_stream = tokio_tungstenite::accept_async(stream)
-        .await
-        .expect("Error during the websocket handshake occurred");
-    info!("New WebSocket connection: {}", addr);
-
-    let (mut write, mut read) = futures_util::StreamExt::split(ws_stream);
-
-    loop {
-        if let Some(msg) = futures_util::StreamExt::next(&mut read).await {
-            match msg {
-                Ok(msg) => {
-                    info!("Received message: {:?}", msg);
-                }
-                Err(e) => {
-                    error!("Error receiving message: {:?}", e);
-                }
-            }
-        }
-    }
-
-    //
 }

@@ -764,7 +764,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
     }
 
     // angle in rad, normalized to [0, 2PI]
-    pub(super) fn get_mechanical_angle(&self) -> f32 {
+    pub fn get_mechanical_angle(&self) -> f32 {
         // self.encoder.get_mechanical_angle()
         // let angle = self.sensor_direction.multiplier() * self.state_observer.get_angle_vel().0;
         // let angle = self.state_observer.get_angle_vel().0;

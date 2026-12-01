@@ -63,7 +63,7 @@ impl Rs485Listener {
             // }
 
             let gpio = rpi_pal::gpio::Gpio::new().unwrap();
-            let mut pin = gpio.get(4).unwrap().into_output();
+            let mut pin = gpio.get(4).unwrap().into_output_low();
 
             let mut listener = Self {
                 rx,
@@ -93,7 +93,22 @@ impl Rs485Listener {
         // port.set_timeout(Duration::from_micros(1))
         //     .expect("Failed to set serial port timeout");
 
-        let mut port = serial2::SerialPort::open(self.port.clone(), self.baud_rate)?;
+        let mut port =
+            serial2::SerialPort::open(self.port.clone(), |mut settings: serial2::Settings| {
+                settings.set_raw();
+                settings.set_baud_rate(self.baud_rate)?;
+                settings.set_char_size(serial2::CharSize::Bits8);
+                settings.set_stop_bits(serial2::StopBits::One);
+                settings.set_parity(serial2::Parity::None);
+                settings.set_flow_control(serial2::FlowControl::None);
+                Ok(settings)
+            })?;
+
+        // port.set_read_timeout(Duration::from_millis(10))?;
+        // port.set_write_timeout(Duration::from_millis(10))?;
+
+        // debug!("port read timeout = {:?}", port.get_read_timeout());
+        port.discard_buffers()?;
 
         debug!("Opened serial port: {}", &self.port);
 
@@ -101,12 +116,14 @@ impl Rs485Listener {
             match self.state {
                 Rs485State::Idle => {
                     // debug!("Listening");
-                    self._listen(&mut port)?;
+                    self._listen_cmd(&mut port)?;
                 }
                 Rs485State::WaitingForResponse(id, msg_id, t0, timeout) => {
                     if Instant::now() > timeout {
                         warn!("Response timeout for motor {:?}, msg_id {:?}", id, msg_id);
                         self.state = Rs485State::Idle;
+                        // port.flush().unwrap();
+                        // self.pin.set_low();
                     } else {
                         // debug!("Waiting for response");
                         // self.receive_message(&mut port, t0, timeout)?;
@@ -125,7 +142,7 @@ impl Rs485Listener {
         // Ok(())
     }
 
-    fn _listen(&mut self, port: &mut SerialPort) -> Result<()> {
+    fn _listen_cmd(&mut self, port: &mut SerialPort) -> Result<()> {
         if let Ok(cmd) = self.rx.try_recv() {
             // debug!("Received command to send on port: {:?}", cmd);
 
@@ -149,23 +166,24 @@ impl Rs485Listener {
     }
 
     fn send_command(&mut self, port: &mut SerialPort, cmd: SerialCommand) -> Result<()> {
-        let now = Instant::now();
         let packet = robotarm_protocol::serialize_std(SerialPacket::Command(cmd))
             .context("Failed to serialize command")?;
 
+        port.discard_input_buffer()?;
         self.pin.set_high();
+        let tx_start = Instant::now();
         match port.write_all(&packet) {
             Ok(()) => {
                 if let Some((id, msg_id, timeout)) = cmd.response_expected() {
-                    debug!(
-                        "Sent packet, setting state to WaitingForResponse with timeout {:?}",
-                        timeout
-                    );
+                    // debug!(
+                    //     "Sent rs485 packet, setting state to WaitingForResponse with timeout {:?}",
+                    //     timeout
+                    // );
                     self.state = Rs485State::WaitingForResponse(
                         id,
                         msg_id,
-                        now,
-                        now + Duration::from_micros(timeout as u64),
+                        tx_start,
+                        tx_start + Duration::from_micros(timeout as u64),
                     );
                 }
             }
@@ -178,12 +196,46 @@ impl Rs485Listener {
         }
 
         // std::thread::sleep(std::time::Duration::from_millis(50));
-        if let Err(e) = port.flush() {
-            error!("Error flushing serial port: {:?}", e);
-        }
+        // if let Err(e) = port.flush() {
+        //     error!("Error flushing serial port: {:?}", e);
+        // }
+        self.wait_transmit_complete(port.as_raw_fd(), packet.len(), tx_start)?;
         self.pin.set_low();
 
         // unimplemented!()
+        Ok(())
+    }
+
+    fn wait_transmit_complete(
+        &mut self,
+        fd: std::os::fd::RawFd,
+        tx_len: usize,
+        tx_start: Instant,
+    ) -> Result<()> {
+        const TIOCSER_TEMT: libc::c_int = 0x01;
+
+        // 10 bits per byte for 8N1 (1 start + 8 data + 1 stop)
+        let wire_ns = (tx_len as u64) * 10 * 1_000_000_000 / (self.baud_rate as u64);
+        let pre_wait = Duration::from_nanos(wire_ns.saturating_mul(9) / 10);
+
+        // For short frames (< ~1 ms) on an isolated RT core, spinning avoids wakeup jitter.
+        // For longer frames, sleep most of pre_wait first.
+        while tx_start.elapsed() < pre_wait {
+            std::hint::spin_loop();
+        }
+
+        // debug!("Waiting for transmit to complete: wire_ns = {}", wire_ns);
+
+        // Confirm PL011 FIFO + shift register are physically empty
+        let mut lsr: libc::c_int = 0;
+        loop {
+            let rc = unsafe { libc::ioctl(fd, libc::TIOCSERGETLSR as _, &mut lsr) };
+            if rc != 0 || (lsr & TIOCSER_TEMT) != 0 {
+                break;
+            }
+            std::hint::spin_loop();
+        }
+
         Ok(())
     }
 
@@ -196,7 +248,7 @@ impl Rs485Listener {
         match port.read(&mut self.raw_buf) {
             Ok(n) => {
                 // debug!("Read {} bytes", n);
-                // debug!("Read {} bytes: {:?}", n, &self.raw_buf[..n]);
+                // debug!("Read {} bytes: {:02x?}", n, &self.raw_buf[..n]);
                 self.bytes.extend_from_slice(&self.raw_buf[..n]);
                 match self.run_accum(n) {
                     Ok(Some(SerialPacket::LogMessage(msg))) => {
@@ -204,10 +256,11 @@ impl Rs485Listener {
                         match self.state {
                             Rs485State::WaitingForResponse(motor_id, msg_id, t0, timeout) => {
                                 if msg.motor_id() == motor_id && msg.msg_id() == msg_id {
-                                    debug!(
-                                        "Got response, setting state to idle, actual time: {:?}",
-                                        t0.elapsed().as_micros()
-                                    );
+                                    // debug!(
+                                    //     "Got response, setting state to idle, actual time: {:?}",
+                                    //     t0.elapsed().as_micros()
+                                    // );
+                                    // debug!("Response: {:?}", msg);
                                     self.state = Rs485State::Idle;
                                 } else {
                                     warn!(

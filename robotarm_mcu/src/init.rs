@@ -64,8 +64,8 @@ pub async fn core1_task(
         //     embassy_rp::peripherals::SPI0,
         // >,
         crate::hardware::mt6816::Mt6816<
-            // embassy_rp::peripherals::SPI0,
-            embassy_rp::peripherals::SPI1,
+            embassy_rp::peripherals::SPI0,
+            // embassy_rp::peripherals::SPI1,
         >,
         // INA226<
         //     embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Async>,
@@ -134,8 +134,117 @@ pub async fn pre_foc_task(
     }
 }
 
-// #[embassy_executor::task]
 pub async fn foc_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
+    mut foc: &mut crate::simplefoc::foc_types::SimpleFOC<'static, SENSOR, CURRENT>,
+    mut output_encoder: &mut Option<
+        crate::hardware::mt_6701::MT6701<
+            embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Async>,
+        >,
+    >,
+) {
+    debug!("Starting FOC task for ID: {}", foc.id);
+
+    // needed on multicore?
+    Timer::after_millis(100).await;
+
+    let mut t0 = Instant::now();
+    let mut n = 0;
+    let mut c = 0;
+
+    let time_limit = 1.;
+    let mut max_time =
+        Instant::now() + embassy_time::Duration::from_millis((time_limit * 1000.) as u64);
+
+    // let commands_freq = 50;
+    // let commands_interval = embassy_time::Duration::from_micros(1_000_000 / commands_freq);
+    // let mut commands_next_update = (Instant::now() + commands_interval).as_micros();
+
+    loop {
+        yield_now().await;
+
+        let t_us = Instant::now().as_micros();
+
+        // let t_us = t_us + 400_000_000;
+
+        // if t_us >= commands_next_update {
+        //     foc.run_commands();
+        //     commands_next_update = (Instant::now() + commands_interval).as_micros();
+        // }
+        // foc.run_commands().await;
+        // if crate::comms::CMD_READY.load(core::sync::atomic::Ordering::Relaxed) {
+        // }
+        foc.run_commands();
+
+        foc.loop_foc(t_us).await;
+        foc.update_foc(t_us).await;
+        foc.debug_loop(t_us).await;
+
+        #[cfg(feature = "nope")]
+        if let Some(output_encoder) = &mut output_encoder {
+            if t_us >= output_encoder_next_update {
+                output_encoder.update(t_us).await.unwrap();
+                let output_position = output_encoder.get_mechanical_angle();
+                // let output_velocity = output_encoder.get_velocity();
+
+                // debug!(
+                //     "Output encoder - Angle: {}, Velocity: {}",
+                //     output_position, output_velocity,
+                // );
+
+                let output_position = foc.lpf_output.filter_with_timestamp(output_position, t_us);
+
+                let output_position = if foc.output_sensor_direction
+                    == crate::simplefoc::types::SensorDirection::CW
+                {
+                    output_position
+                } else if foc.output_sensor_direction
+                    == crate::simplefoc::types::SensorDirection::CCW
+                {
+                    -output_position
+                } else {
+                    output_position
+                } + foc.output_sensor_offset;
+
+                foc.send_debug_message(robotarm_protocol::SerialLogMessage::EncoderData {
+                    id: foc.id,
+                    timestamp: t_us,
+                    position: output_position,
+                    velocity: None,
+                })
+                .await;
+
+                output_encoder_next_update =
+                    (Instant::now() + output_encoder_update_interval_us).as_micros();
+            }
+        }
+
+        let t1 = Instant::now();
+        // #[cfg(feature = "nope")]
+        if t1 > max_time {
+            let elapsed = t1 - t0;
+            let freq = c as f32 / (elapsed.as_micros() as f32 * 1e-6);
+            info!(
+                "ID: {}, Elapsed: {} s, Cycles: {}, Freq: {} Hz",
+                foc.id,
+                elapsed.as_millis() as f32 * 1e-3,
+                c,
+                freq
+            );
+
+            t0 = t1;
+            c = 0;
+            max_time = t1 + embassy_time::Duration::from_millis((time_limit * 2000.) as u64);
+        } else {
+            c += 1;
+        }
+    }
+
+    //
+}
+
+/// Testing task
+// #[embassy_executor::task]
+pub async fn foc_test_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
     mut foc: &mut crate::simplefoc::foc_types::SimpleFOC<'static, SENSOR, CURRENT>,
     mut output_encoder: &mut Option<
         crate::hardware::mt_6701::MT6701<
@@ -336,7 +445,8 @@ pub async fn foc_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
     let mut t0 = Instant::now();
     let mut n = 0;
 
-    let commands_freq = 50;
+    // let commands_freq = 50;
+    let commands_freq = 5_000;
     let commands_interval = embassy_time::Duration::from_micros(1_000_000 / commands_freq);
     let mut commands_next_update = (Instant::now() + commands_interval).as_micros();
 
@@ -357,7 +467,7 @@ pub async fn foc_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
 
         foc.loop_foc(t_us).await;
         foc.update_foc(t_us).await;
-        foc.debug_loop().await;
+        foc.debug_loop(t_us).await;
 
         #[cfg(feature = "nope")]
         if let Some(output_encoder) = &mut output_encoder {

@@ -1,6 +1,6 @@
 use defmt::{debug, error, info, trace, warn};
 use embassy_rp::gpio::Output;
-use robotarm_protocol::{MotorId, TorqueControlType, types::MotionControlType};
+use robotarm_protocol::{MotorId, MsgID, TorqueControlType, types::MotionControlType};
 
 use crate::{
     comms::logger::CommsLogger,
@@ -70,11 +70,12 @@ pub struct SimpleFOC<'a, ENCODER: EncoderSensor, CURRENT = ()> {
 
     pub memory: MemoryController,
 
-    pub(super) debug: bool,
-    pub(super) prev_debug_us: u64,
-    // debug_freq_hz: u64,
-    debug_us_interval: u64,
+    // pub(super) debug: bool,
+    pub debug_queue: heapless::Deque<robotarm_protocol::SerialCommand, 8>,
 
+    // pub(super) prev_debug_us: u64,
+    // // debug_freq_hz: u64,
+    // debug_us_interval: u64,
     pub motion_downsample: u32,
     pub(super) motion_downsample_counter: u32,
 
@@ -430,10 +431,10 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
             logger,
             memory,
 
-            debug: false,
-            prev_debug_us: 0,
-            debug_us_interval: 0,
-
+            // debug: false,
+            debug_queue: heapless::Deque::new(),
+            // prev_debug_us: 0,
+            // debug_us_interval: 0,
             motion_downsample: 0,
             motion_downsample_counter: 0,
 
@@ -490,17 +491,17 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         }
     }
 
-    pub fn set_debug_freq(&mut self, freq_hz: u64) {
-        if freq_hz == 0 {
-            self.debug_us_interval = 0;
-        } else {
-            self.debug_us_interval = 1_000_000 / freq_hz;
-        }
-    }
+    // pub fn set_debug_freq(&mut self, freq_hz: u64) {
+    //     if freq_hz == 0 {
+    //         self.debug_us_interval = 0;
+    //     } else {
+    //         self.debug_us_interval = 1_000_000 / freq_hz;
+    //     }
+    // }
 
-    pub fn debug_us_interval(&self) -> u64 {
-        self.debug_us_interval
-    }
+    // pub fn debug_us_interval(&self) -> u64 {
+    //     self.debug_us_interval
+    // }
 
     // pub fn set_sensor_update_freq(&mut self, freq_hz: u64) {
     //     if freq_hz == 0 {
@@ -545,8 +546,8 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
             id: self.id,
             prev_t_us: self.prev_t_us,
 
-            debug: self.debug,
-            debug_us_interval: self.debug_us_interval,
+            // debug: self.debug,
+            // debug_us_interval: self.debug_us_interval,
             motion_downsample: self.motion_downsample,
             // angle_sensor_sample_rate_hz: self.angle_sensor_sample_rate_hz,
             current_sensor_downsample: self.current_sensor_downsample,
@@ -566,8 +567,8 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         self.id = saved.id;
         self.prev_t_us = saved.prev_t_us;
 
-        self.debug = saved.debug;
-        self.debug_us_interval = saved.debug_us_interval;
+        // self.debug = saved.debug;
+        // self.debug_us_interval = saved.debug_us_interval;
         self.motion_downsample = saved.motion_downsample;
         // self.angle_sensor_sample_rate_hz = saved.angle_sensor_sample_rate_hz;
         self.current_sensor_downsample = saved.current_sensor_downsample;
@@ -586,8 +587,8 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
 pub struct SavedFOCState {
     pub id: MotorId,
     pub prev_t_us: u64,
-    pub debug: bool,
-    pub debug_us_interval: u64,
+    // pub debug: bool,
+    // pub debug_us_interval: u64,
     pub motion_downsample: u32,
     // pub angle_sensor_sample_rate_hz: Option<(u32, u64)>,
     pub current_sensor_downsample: u32,
