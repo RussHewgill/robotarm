@@ -89,6 +89,7 @@ impl<T: embassy_rp::spi::Instance + 'static> Mt6816<T> {
         }
     }
 
+    #[inline(always)]
     pub async fn read_raw_angle(&mut self) -> Result<u16, MT6816Error> {
         // let raw0 = self.read_reg(0x03).await?;
         // let raw1 = self.read_reg(0x04).await?;
@@ -155,6 +156,7 @@ impl<T: embassy_rp::spi::Instance + 'static> Mt6816<T> {
         Ok(raw_angle)
     }
 
+    #[inline(always)]
     async fn read_reg(&mut self, reg: u8) -> Result<u8, MT6816Error> {
         let mut buf = [0u8; 2];
 
@@ -180,6 +182,7 @@ impl<T: embassy_rp::spi::Instance + 'static> Mt6816<T> {
     //     unimplemented!()
     // }
 
+    #[inline(always)]
     async fn _update(&mut self, ts_us: u64) -> Result<(), MT6816Error> {
         let raw_angle = match self.read_raw_angle().await {
             Ok(angle) => angle,
@@ -218,6 +221,7 @@ impl<T: embassy_rp::spi::Instance + 'static> Mt6816<T> {
         Ok(())
     }
 
+    #[inline(always)]
     fn calc_velocity(&mut self, current_angle: f32, t_us: u64) -> f32 {
         if self.angles_prev.len() < 5 {
             let _ = self.angles_prev.push_back(Sample {
@@ -271,6 +275,7 @@ impl<T: embassy_rp::spi::Instance + 'static> Mt6816<T> {
 impl<T: embassy_rp::spi::Instance + 'static> EncoderSensor for Mt6816<T> {
     type Error = MT6816Error;
 
+    #[inline(always)]
     async fn update(&mut self, ts_us: u64) -> Result<(), Self::Error> {
         self._update(ts_us).await?;
         self.calc_velocity(self.angle_prev, ts_us);

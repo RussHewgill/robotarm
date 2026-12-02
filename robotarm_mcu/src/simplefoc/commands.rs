@@ -58,7 +58,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> PreFOC<'a, ENCODER, CUR
 
 impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, CURRENT> {
     // #[inline(never)]
-    // #[inline(always)]
+    #[inline(always)]
     pub fn run_commands(&mut self) {
         // while let Ok(cmd) = self.usb_logger.recv(self.id) {
         //     self.run_command(cmd);

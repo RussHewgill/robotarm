@@ -5,7 +5,8 @@ edition = "2024"
 
 
 [profile.release]
-lto = true
+# lto = true
+lto = "fat"
 opt-level = "s"
 # opt-level = 3
 incremental = false

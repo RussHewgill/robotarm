@@ -606,6 +606,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
     }
 
     /// if request command has been recieved, send reply
+    #[inline(always)]
     pub async fn debug_loop(&mut self, t_us: u64) {
         while let Some(cmd) = self.debug_queue.pop_front() {
             match cmd {

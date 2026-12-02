@@ -2530,7 +2530,7 @@ fn main() -> ! {
     // flipped
     let pwm_driver = {
         let supply_voltage = 12.0;
-        let voltage_limit = 2.0;
+        let voltage_limit = 1.0;
 
         let mut c = embassy_rp::pwm::Config::default();
         // let desired_freq_hz = 24_000 * 2;
@@ -2569,6 +2569,7 @@ fn main() -> ! {
 
     // let pre_foc = PreFOC::new(encoder, None::<()>, pwm_driver1, usb);
 
+    // test motor
     let motor = simplefoc::bldc::BLDCMotor::new(
         11,         // pole pairs
         Some(2.8),  // phase resistance
@@ -2583,8 +2584,8 @@ fn main() -> ! {
     // test config
     {
         foc.id = motor_id;
-        foc.set_encoder_direction(simplefoc::types::SensorDirection::CCW);
-        foc.set_zero_electric_angle(0.);
+        foc.set_encoder_direction(simplefoc::types::SensorDirection::CW);
+        foc.set_zero_electric_angle(3.11);
         foc.state_observer.set_rotor_inertia(50. * 1e-7);
         foc.state_observer.set_speed_factor(100.);
         foc.state_observer.set_observer_bandwidth(150.);
@@ -2637,7 +2638,7 @@ fn main() -> ! {
 
     let executor0 = init::EXECUTOR0.init(embassy_executor::Executor::new());
     executor0.run(|spawner| {
-        spawner.spawn(crate::init::core1_task(foc, None).unwrap());
+        spawner.spawn(crate::init::core1_task(foc, None, spawner).unwrap());
     });
 }
 

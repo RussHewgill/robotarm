@@ -159,6 +159,8 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         // self.motor_status = FOCStatus::MotorReady;
     }
 
+    #[inline(never)]
+    #[cold]
     pub async fn init_foc(&mut self) {
         // self.pid_current_q.limit = self.motor.limit_voltage;
         // self.pid_current_d.limit = self.motor.limit_voltage;
@@ -183,11 +185,11 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         //
     }
 
+    #[inline(never)]
+    #[cold]
     async fn align_sensor(&mut self) {
         let _ = self.encoder.update(Instant::now().as_micros()).await;
         Timer::after_millis(1).await;
-        // let _ = self.encoder.update(Instant::now().as_micros()).await;
-        // Timer::after_millis(1).await;
         self.enable();
 
         // self.motor.voltage_sensor_align = 0.5;
@@ -198,6 +200,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         // self.motor.voltage_sensor_align = 8.0;
 
         // find encoder rotation direction
+        // #[cfg(feature = "nope")]
         if self.sensor_direction == SensorDirection::Unknown {
             let n = 100;
 
@@ -271,51 +274,6 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         }
 
         // zero electric angle not known
-        // basic simpleFOC aligment
-        #[cfg(feature = "nope")]
-        if self.zero_electric_angle == NOT_SET {
-            // align the electrical phases of the motor and sensor
-            // set angle -90(270 = 3PI/2) degrees
-
-            info!("Aligning sensor, rotating motor to known angle...");
-
-            Timer::after_millis(2000).await;
-
-            // not sure why this is needed
-            self.set_phase_voltage(self.motor.voltage_sensor_align, 0., 0.);
-            // Timer::after_millis(2).await;
-            Timer::after_millis(50).await;
-
-            self.set_phase_voltage(
-                self.motor.voltage_sensor_align,
-                0.,
-                crate::simplefoc::types::_3PI_2,
-            );
-
-            // info!("Waiting for sensor to align...");
-
-            // Timer::after_millis(700).await;
-            Timer::after_millis(1000).await;
-
-            let _ = self.encoder.update(Instant::now().as_micros()).await;
-
-            // info!("Sensor aligned, setting zero electric angle...");
-
-            // get the current zero electric angle
-            self.zero_electric_angle = 0.;
-            let electrical_angle = self.get_electrical_angle();
-            self.zero_electric_angle = electrical_angle;
-
-            info!("Zero electric angle set to {}", self.zero_electric_angle);
-            // info!("Shaft angle at alignment position: {}", _shaft_angle);
-
-            Timer::after_millis(20).await;
-
-            // // stop everything
-            self.set_phase_voltage(0., 0., 0.);
-            Timer::after_millis(200).await;
-        }
-
         // #[cfg(feature = "nope")]
         if self.zero_electric_angle == NOT_SET {
             info!("Aligning sensor, rotating motor to known angle...");

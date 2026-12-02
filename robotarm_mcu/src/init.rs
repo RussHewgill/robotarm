@@ -15,44 +15,11 @@ use crate::{
     },
 };
 
-// pub static mut CORE1_STACK: embassy_rp::multicore::Stack<{1024 * 4}> =
-pub static mut CORE1_STACK: embassy_rp::multicore::Stack<{ 1024 * 8 }> =
+pub static mut CORE1_STACK: embassy_rp::multicore::Stack<{ 1024 * 4 }> =
+    // pub static mut CORE1_STACK: embassy_rp::multicore::Stack<{ 1024 * 8 }> =
     embassy_rp::multicore::Stack::new();
 pub static EXECUTOR0: StaticCell<embassy_executor::Executor> = StaticCell::new();
 pub static EXECUTOR1: StaticCell<embassy_executor::Executor> = StaticCell::new();
-
-#[cfg(feature = "nope")]
-// #[embassy_executor::task]
-pub async fn core0_task(
-    mut foc: crate::simplefoc::foc_types::SimpleFOC<
-        'static,
-        // crate::hardware::mt_6701_ssi::MT6701<
-        //     // embassy_rp::spi::Spi<'static, embassy_rp::peripherals::SPI1, embassy_rp::spi::Async>,
-        //     embassy_rp::peripherals::SPI1,
-        // >,
-        crate::hardware::mt6816::Mt6816<
-            // embassy_rp::peripherals::SPI0,
-            embassy_rp::peripherals::SPI1,
-        >,
-        // INA226<
-        //     embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Async>,
-        // >,
-    >,
-    mut output_encoder: Option<
-        crate::hardware::mt_6701::MT6701<
-            embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Async>,
-        >,
-    >,
-) {
-    debug!("Starting core0_task");
-    error!("Starting");
-    Timer::after_millis(100).await;
-    error!("Starting 2");
-
-    foc_task(&mut foc, &mut output_encoder).await;
-
-    debug!("Done");
-}
 
 #[embassy_executor::task]
 // #[cfg(feature = "nope")]
@@ -79,73 +46,105 @@ pub async fn core1_task(
             embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Async>,
         >,
     >,
+    spawner: embassy_executor::Spawner,
 ) {
-    // foc_task(foc, output_encoder).await;
-    foc_task(&mut foc, &mut output_encoder).await;
+    // // needed on multicore?
+    // Timer::after_millis(100).await;
+
+    // let commands_freq = 50;
+    // let commands_interval = embassy_time::Duration::from_micros(1_000_000 / commands_freq);
+    // let mut commands_next_update = (Instant::now() + commands_interval).as_micros();
+
+    // foc.init_foc().await;
+
+    // let freq = match embassy_rp::clocks::clk_sys_freq() {
+    //     //
+    //     0 => 150_000_000,
+    //     f => f,
+    // };
+    // // let reset_delay = ((300_000u64 * freq as u64) / 3_000_000_000) as u32;
+    // let ns_to_delay = |ns: u64| -> u32 {
+    //     let total_cycles = (ns * freq as u64) / 1_000_000_000;
+    //     // Subtract 1-2 iterations to account for register writes and loop branches
+    //     ((total_cycles / 3).saturating_sub(1)) as u32
+    // };
+    // let delay = ns_to_delay(1_000_000);
+    // cortex_m::asm::delay(delay);
+
+    // let _ = foc.encoder.update(Instant::now().as_micros()).await;
+    // Timer::after_millis(1).await;
+    // foc.enable();
+
+    test_init(&mut foc).await;
+
+    foc_loop(&mut foc, &mut output_encoder).await;
+    // foc_task(&mut foc, &mut output_encoder).await;
     // foc_task(foc).await;
+
+    // spawner.spawn(foc_task(foc, output_encoder).unwrap());
+}
+
+#[inline(never)]
+#[cold]
+async fn test_init(
+    foc: &mut crate::simplefoc::foc_types::SimpleFOC<
+        'static,
+        crate::hardware::mt6816::Mt6816<embassy_rp::peripherals::SPI0>,
+    >,
+) {
+    foc.init();
+
+    debug!("Starting Init");
+
+    // let t0 = embassy_rp::clocks::RoscRng::next_u8();
+    // if t0 < 127 {
+    //     debug!("Running init");
+    //     let _ = foc.encoder.update(Instant::now().as_micros()).await;
+    //     Timer::after_millis(1).await;
+    //     foc.enable();
+    // } else {
+    //     debug!("Not running init");
+    // }
+
+    debug!("Running init");
+    let _ = foc.encoder.update(Instant::now().as_micros()).await;
+    Timer::after_millis(1).await;
+    foc.enable();
+
+    // foc.init_foc().await;
+
+    foc.disable();
+
+    debug!("Done init");
+    //
 }
 
 // #[embassy_executor::task]
-#[cfg(feature = "nope")]
-pub async fn core0_task(
-    spawner: embassy_executor::Spawner,
-    pre_foc: PreFOC<
-        'static,
-        crate::hardware::mt6816::Mt6816<embassy_rp::peripherals::SPI1>,
-        (),
-        //
-    >,
-) {
-    match pre_foc_task(pre_foc).await {
-        Some(foc) => {
-            spawner.spawn(core1_task(foc, None).unwrap());
-        }
-        None => {
-            error!("Pre-FOC task failed");
-        }
-    }
-}
+// pub async fn foc_task(
+//     mut foc: crate::simplefoc::foc_types::SimpleFOC<
+//         'static,
+//         crate::hardware::mt6816::Mt6816<embassy_rp::peripherals::SPI0>,
+//     >,
+//     mut output_encoder: Option<
+//         crate::hardware::mt_6701::MT6701<
+//             embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Async>,
+//         >,
+//     >,
+// ) {
+//     foc_loop(&mut foc, &mut output_encoder).await;
+// }
 
-#[cfg(feature = "nope")]
-pub async fn pre_foc_task(
-    mut pre_foc: crate::simplefoc::pre_foc::PreFOC<
-        'static,
-        crate::hardware::mt6816::Mt6816<embassy_rp::peripherals::SPI1>,
-        (),
-    >,
-) -> Option<
-    crate::simplefoc::foc_types::SimpleFOC<
-        'static,
-        crate::hardware::mt6816::Mt6816<embassy_rp::peripherals::SPI1>,
-        (),
-    >,
-> {
-    debug!("Starting pre-FOC task");
-
-    // needed on multicore?
-    Timer::after_millis(100).await;
-
-    loop {
-        yield_now().await;
-
-        let t_us = Instant::now().as_micros();
-
-        // pre_foc.run
-    }
-}
-
-pub async fn foc_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
+#[unsafe(link_section = ".data.foc_loop")]
+#[inline(never)]
+pub async fn foc_loop<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
     mut foc: &mut crate::simplefoc::foc_types::SimpleFOC<'static, SENSOR, CURRENT>,
     mut output_encoder: &mut Option<
         crate::hardware::mt_6701::MT6701<
             embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Async>,
         >,
     >,
-) {
+) -> ! {
     debug!("Starting FOC task for ID: {}", foc.id);
-
-    // needed on multicore?
-    Timer::after_millis(100).await;
 
     let mut t0 = Instant::now();
     let mut n = 0;
@@ -155,16 +154,13 @@ pub async fn foc_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
     let mut max_time =
         Instant::now() + embassy_time::Duration::from_millis((time_limit * 1000.) as u64);
 
-    // let commands_freq = 50;
-    // let commands_interval = embassy_time::Duration::from_micros(1_000_000 / commands_freq);
-    // let mut commands_next_update = (Instant::now() + commands_interval).as_micros();
+    // embassy_rp::pac::XIP_CTRL.ctr_acc().write_value(0);
+    // embassy_rp::pac::XIP_CTRL.ctr_hit().write_value(0);
 
     loop {
         yield_now().await;
 
         let t_us = Instant::now().as_micros();
-
-        // let t_us = t_us + 400_000_000;
 
         // if t_us >= commands_next_update {
         //     foc.run_commands();
@@ -230,6 +226,15 @@ pub async fn foc_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
                 c,
                 freq
             );
+
+            // let acc = embassy_rp::pac::XIP_CTRL.ctr_acc().read();
+            // let hit = embassy_rp::pac::XIP_CTRL.ctr_hit().read();
+            // let misses = acc.saturating_sub(hit);
+
+            // debug!("XIP_CTRL - Acc: {}, Hit: {}, Misses: {}", acc, hit, misses);
+
+            // embassy_rp::pac::XIP_CTRL.ctr_acc().write_value(0);
+            // embassy_rp::pac::XIP_CTRL.ctr_hit().write_value(0);
 
             t0 = t1;
             c = 0;

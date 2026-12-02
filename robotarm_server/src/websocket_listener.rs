@@ -137,7 +137,7 @@ impl WebsocketListener {
             Message,
         >,
     ) {
-        // debug!("Websocket: got packet from control: {:?}", msg);
+        debug!("Websocket: got packet from control: {:?}", msg);
         match &msg {
             SerialPacket::LogMessage(_) => {
                 let Some(buf) = robotarm_protocol::serialize_std(msg) else {
