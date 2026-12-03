@@ -41,11 +41,11 @@ pub async fn core1_task(
         // crate::hardware::ina240::INA240,
         // crate::hardware::acs712::ACS712,
     >,
-    mut output_encoder: Option<
-        crate::hardware::mt_6701::MT6701<
-            embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Async>,
-        >,
-    >,
+    // mut output_encoder: Option<
+    //     crate::hardware::mt_6701::MT6701<
+    //         embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Async>,
+    //     >,
+    // >,
     spawner: embassy_executor::Spawner,
 ) {
     // // needed on multicore?
@@ -77,7 +77,8 @@ pub async fn core1_task(
 
     test_init(&mut foc).await;
 
-    foc_loop(&mut foc, &mut output_encoder).await;
+    // foc_loop(&mut foc, &mut output_encoder).await;
+    foc_loop(&mut foc).await;
     // foc_task(&mut foc, &mut output_encoder).await;
     // foc_task(foc).await;
 
@@ -106,12 +107,12 @@ async fn test_init(
     //     debug!("Not running init");
     // }
 
-    debug!("Running init");
-    let _ = foc.encoder.update(Instant::now().as_micros()).await;
-    Timer::after_millis(1).await;
-    foc.enable();
+    // debug!("Running init");
+    // let _ = foc.encoder.update(Instant::now().as_micros());
+    // Timer::after_millis(1).await;
+    // foc.enable();
 
-    // foc.init_foc().await;
+    foc.init_foc().await;
 
     foc.disable();
 
@@ -134,15 +135,15 @@ async fn test_init(
 //     foc_loop(&mut foc, &mut output_encoder).await;
 // }
 
-#[unsafe(link_section = ".data.foc_loop")]
+// #[unsafe(link_section = ".data.foc_loop")]
 #[inline(never)]
 pub async fn foc_loop<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
     mut foc: &mut crate::simplefoc::foc_types::SimpleFOC<'static, SENSOR, CURRENT>,
-    mut output_encoder: &mut Option<
-        crate::hardware::mt_6701::MT6701<
-            embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Async>,
-        >,
-    >,
+    // mut output_encoder: &mut Option<
+    //     crate::hardware::mt_6701::MT6701<
+    //         embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Async>,
+    //     >,
+    // >,
 ) -> ! {
     debug!("Starting FOC task for ID: {}", foc.id);
 
@@ -227,6 +228,9 @@ pub async fn foc_loop<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
                 freq
             );
 
+            let angle = foc.get_mechanical_angle();
+            debug!("angle: {:?}", angle);
+
             // let acc = embassy_rp::pac::XIP_CTRL.ctr_acc().read();
             // let hit = embassy_rp::pac::XIP_CTRL.ctr_hit().read();
             // let misses = acc.saturating_sub(hit);
@@ -249,11 +253,12 @@ pub async fn foc_loop<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
 
 /// Testing task
 // #[embassy_executor::task]
+#[cfg(feature = "nope")]
 pub async fn foc_test_task<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
     mut foc: &mut crate::simplefoc::foc_types::SimpleFOC<'static, SENSOR, CURRENT>,
     mut output_encoder: &mut Option<
         crate::hardware::mt_6701::MT6701<
-            embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Async>,
+            embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Blocking>,
         >,
     >,
 ) {

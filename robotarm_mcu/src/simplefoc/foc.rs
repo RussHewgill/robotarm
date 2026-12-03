@@ -10,7 +10,6 @@ use crate::{
     hardware::{
         current_sensor::{self, CurrentSensor},
         encoder_sensor::{EncoderSensor, N_LUT_SAMPLES},
-        mt_6701::MT6701,
     },
     simplefoc::{
         bldc::BLDCMotor,
@@ -188,7 +187,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
     #[inline(never)]
     #[cold]
     async fn align_sensor(&mut self) {
-        let _ = self.encoder.update(Instant::now().as_micros()).await;
+        let _ = self.encoder.update(Instant::now().as_micros());
         Timer::after_millis(1).await;
         self.enable();
 
@@ -213,12 +212,12 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
                 let angle = crate::simplefoc::types::_3PI_2
                     + crate::simplefoc::types::_2PI * (i as f32) / n as f32;
                 self.set_phase_voltage(self.motor.voltage_sensor_align, 0., angle);
-                let _ = self.encoder.update(Instant::now().as_micros()).await;
+                let _ = self.encoder.update(Instant::now().as_micros());
 
                 Timer::after_millis(2).await;
             }
 
-            let _ = self.encoder.update(Instant::now().as_micros()).await;
+            let _ = self.encoder.update(Instant::now().as_micros());
             let mid_angle = self.encoder.get_angle();
 
             info!(
@@ -230,14 +229,14 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
                 let angle = crate::simplefoc::types::_3PI_2
                     + crate::simplefoc::types::_2PI * (i as f32) / n as f32;
                 self.set_phase_voltage(self.motor.voltage_sensor_align, 0., angle);
-                let _ = self.encoder.update(Instant::now().as_micros()).await;
+                let _ = self.encoder.update(Instant::now().as_micros());
 
                 Timer::after_millis(2).await;
             }
 
             Timer::after_millis(20).await;
 
-            let _ = self.encoder.update(Instant::now().as_micros()).await;
+            let _ = self.encoder.update(Instant::now().as_micros());
             let end_angle = self.encoder.get_angle();
 
             let moved = (mid_angle - end_angle).abs();
@@ -305,10 +304,10 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
                     self.set_phase_voltage(self.motor.voltage_sensor_align, 0., a);
                     a += 0.01;
                     Timer::after_millis(3).await;
-                    let _ = self.encoder.update(Instant::now().as_micros()).await;
+                    let _ = self.encoder.update(Instant::now().as_micros());
                 }
                 Timer::after_millis(delay).await;
-                let _ = self.encoder.update(Instant::now().as_micros()).await;
+                let _ = self.encoder.update(Instant::now().as_micros());
                 // let angle_left = self.encoder.get_mechanical_angle();
 
                 self.zero_electric_angle = 0.;
@@ -323,10 +322,10 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
                     self.set_phase_voltage(self.motor.voltage_sensor_align, 0., a);
                     a -= 0.01;
                     Timer::after_millis(3).await;
-                    let _ = self.encoder.update(Instant::now().as_micros()).await;
+                    let _ = self.encoder.update(Instant::now().as_micros());
                 }
                 Timer::after_millis(delay).await;
-                let _ = self.encoder.update(Instant::now().as_micros()).await;
+                let _ = self.encoder.update(Instant::now().as_micros());
                 // let angle_right = self.encoder.get_mechanical_angle();
 
                 self.zero_electric_angle = 0.;

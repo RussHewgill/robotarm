@@ -148,12 +148,12 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
 
         self.encoder.enable_calibration(false);
 
-        let _ = self.encoder.update(Instant::now().as_micros()).await;
+        let _ = self.encoder.update(Instant::now().as_micros());
 
         self.set_phase_voltage(self.motor.voltage_sensor_align, 0., 0.);
         Timer::after_millis(500).await;
 
-        let _ = self.encoder.update(Instant::now().as_micros()).await;
+        let _ = self.encoder.update(Instant::now().as_micros());
         let angle0 = self.encoder.get_mechanical_angle();
         // let angle0 = self.encoder.read_raw_debug().await.unwrap();
         // let angle0 = (angle0 as f32 / 16384_f32) * _2PI;
@@ -174,7 +174,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
             self.set_phase_voltage(self.motor.voltage_sensor_align, 0., electrical_angle);
             Timer::after_micros(2000).await;
             // let t_us = Instant::now().as_micros();
-            let _ = self.encoder.update(Instant::now().as_micros()).await;
+            let _ = self.encoder.update(Instant::now().as_micros());
 
             // let measured_raw = self.encoder.read_raw_debug().await.unwrap();
             // let angle = (measured_raw as f32 / 16384_f32) * _2PI;
@@ -780,8 +780,8 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
 
         self.set_phase_voltage(align_voltage, 0., elec_angle);
         Timer::after_millis(1000).await;
-        let _ = self.encoder.update(Instant::now().as_micros()).await;
-        let _ = self.encoder.update(Instant::now().as_micros()).await;
+        let _ = self.encoder.update(Instant::now().as_micros());
+        let _ = self.encoder.update(Instant::now().as_micros());
 
         // let theta_init = self.sensor_direction.multiplier() * self.encoder.get_angle();
         let theta_init = self.encoder.get_angle();
@@ -870,7 +870,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
             }
             // Timer::after_micros(settle_time_us).await;
             // Timer::after_millis(settle_time_ms).await;
-            let _ = self.encoder.update(Instant::now().as_micros()).await;
+            let _ = self.encoder.update(Instant::now().as_micros());
 
             // calculate error
             let theta_actual =
@@ -909,14 +909,14 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         // for (int i = n_ticks - 1; i >= 0; i--)
         for i in (0..n_ticks).rev() {
             for j in 0..n2_ticks {
-                let _ = self.encoder.update(Instant::now().as_micros()).await;
+                let _ = self.encoder.update(Instant::now().as_micros());
                 elec_angle -= delta_electrical_angle;
                 self.set_phase_voltage(align_voltage, 0., elec_angle);
                 Timer::after_micros(settle_time_us).await;
             }
             // Timer::after_micros(settle_time_us).await;
             // Timer::after_millis(settle_time_ms).await;
-            let _ = self.encoder.update(Instant::now().as_micros()).await;
+            let _ = self.encoder.update(Instant::now().as_micros());
 
             // calculate error
             let theta_actual =
@@ -945,7 +945,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
             avg_elec_angle += zero_angle / n_ticks as f32;
         }
 
-        let _ = self.encoder.update(Instant::now().as_micros()).await;
+        let _ = self.encoder.update(Instant::now().as_micros());
         let theta_absolute_post = self.encoder.get_mechanical_angle();
 
         // debug!("delta_electrical_angle: {}", delta_electrical_angle);

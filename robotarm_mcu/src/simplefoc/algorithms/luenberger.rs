@@ -92,7 +92,7 @@ pub mod luenberger_optimize {
             let mut next_t = Instant::now().as_micros() + step;
 
             let t0 = Instant::now();
-            let _ = self.encoder.update(t0.as_micros()).await;
+            let _ = self.encoder.update(t0.as_micros());
 
             let angle0 = self.encoder.get_angle();
 
@@ -119,7 +119,7 @@ pub mod luenberger_optimize {
 
                 self.set_phase_voltage(voltage, 0., electrical_angle);
 
-                let _ = self.encoder.update(t_us).await;
+                let _ = self.encoder.update(t_us);
 
                 let measured_angle = (self.encoder.get_angle() - angle0) * direction;
                 samples

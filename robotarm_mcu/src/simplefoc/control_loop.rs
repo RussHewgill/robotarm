@@ -6,7 +6,7 @@ use robotarm_protocol::{
 };
 
 use crate::{
-    hardware::{current_sensor::CurrentSensor, encoder_sensor::EncoderSensor, mt_6701::MT6701},
+    hardware::{current_sensor::CurrentSensor, encoder_sensor::EncoderSensor},
     simplefoc::{
         bldc::BLDCMotor,
         foc_types::{FOCModulation, SimpleFOC},

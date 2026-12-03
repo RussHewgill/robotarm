@@ -535,20 +535,32 @@ async fn main(spawner: Spawner) {
             let mosi = p.PIN_3;
             let sck = p.PIN_2;
 
-            let spi = embassy_rp::spi::Spi::new(
+            // let spi = embassy_rp::spi::Spi::new(
+            //     p.SPI0,
+            //     sck,
+            //     mosi,
+            //     miso,
+            //     p.DMA_CH2,
+            //     p.DMA_CH3,
+            //     Irqs,
+            //     embassy_rp::spi::Config::default(),
+            // );
+
+            let spi = embassy_rp::spi::Spi::new_blocking(
                 p.SPI0,
                 sck,
                 mosi,
                 miso,
-                p.DMA_CH2,
-                p.DMA_CH3,
-                Irqs,
                 embassy_rp::spi::Config::default(),
             );
 
             // static SPI_BUS1: StaticCell<hardware::Spi1Bus> = StaticCell::new();
             // let spi_bus = hardware::SPI_BUS1.init(embassy_sync::mutex::Mutex::new(spi));
-            let spi_bus = hardware::SPI_BUS0.init(embassy_sync::mutex::Mutex::new(spi));
+            let spi_bus = hardware::SPI_BUS0.init(embassy_sync::blocking_mutex::Mutex::new(
+                core::cell::RefCell::new(spi),
+            ));
+
+            // let spi_bus = embassy_sync::blocking_mutex::Mutex::new(core::cell::RefCell::new(spi));
 
             spi_bus
         };
@@ -557,7 +569,7 @@ async fn main(spawner: Spawner) {
 
         let spi_cfg = embassy_rp::spi::Config::default();
 
-        let mut spi_dev = embassy_embedded_hal::shared_bus::asynch::spi::SpiDeviceWithConfig::new(
+        let mut spi_dev = embassy_embedded_hal::shared_bus::blocking::spi::SpiDeviceWithConfig::new(
             spi_bus, cs, spi_cfg,
         );
 
@@ -576,7 +588,7 @@ async fn main(spawner: Spawner) {
     let mut angle_prev = 0;
 
     loop {
-        let Ok(angle) = encoder.read_raw_angle().await else {
+        let Ok(angle) = encoder.read_raw_angle() else {
             continue;
         };
 
@@ -2498,18 +2510,29 @@ fn main() -> ! {
         let mosi = p.PIN_3;
         let sck = p.PIN_2;
 
-        let spi = embassy_rp::spi::Spi::new(
+        // let spi = embassy_rp::spi::Spi::new(
+        //     p.SPI0,
+        //     sck,
+        //     mosi,
+        //     miso,
+        //     p.DMA_CH2,
+        //     p.DMA_CH3,
+        //     Irqs,
+        //     embassy_rp::spi::Config::default(),
+        // );
+
+        let spi = embassy_rp::spi::Spi::new_blocking(
             p.SPI0,
             sck,
             mosi,
             miso,
-            p.DMA_CH2,
-            p.DMA_CH3,
-            Irqs,
             embassy_rp::spi::Config::default(),
         );
 
-        let spi_bus = hardware::SPI_BUS0.init(embassy_sync::mutex::Mutex::new(spi));
+        // let spi_bus = hardware::SPI_BUS0.init(embassy_sync::mutex::Mutex::new(spi));
+        let spi_bus = hardware::SPI_BUS0.init(embassy_sync::blocking_mutex::Mutex::new(
+            core::cell::RefCell::new(spi),
+        ));
         spi_bus
     };
 
@@ -2520,7 +2543,7 @@ fn main() -> ! {
 
         let spi_cfg = embassy_rp::spi::Config::default();
 
-        let mut spi_dev = embassy_embedded_hal::shared_bus::asynch::spi::SpiDeviceWithConfig::new(
+        let mut spi_dev = embassy_embedded_hal::shared_bus::blocking::spi::SpiDeviceWithConfig::new(
             spi_bus, cs, spi_cfg,
         );
 
@@ -2638,7 +2661,8 @@ fn main() -> ! {
 
     let executor0 = init::EXECUTOR0.init(embassy_executor::Executor::new());
     executor0.run(|spawner| {
-        spawner.spawn(crate::init::core1_task(foc, None, spawner).unwrap());
+        // spawner.spawn(crate::init::core1_task(foc, None, spawner).unwrap());
+        spawner.spawn(crate::init::core1_task(foc, spawner).unwrap());
     });
 }
 

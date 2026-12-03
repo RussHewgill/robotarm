@@ -10,7 +10,7 @@ pub const N_LUT_SAMPLES: usize = 1024;
 pub trait EncoderSensor {
     type Error: core::fmt::Debug;
 
-    async fn update(&mut self, ts_us: u64) -> Result<(), Self::Error>;
+    fn update(&mut self, ts_us: u64) -> Result<(), Self::Error>;
 
     fn get_mechanical_angle(&self) -> f32;
 
@@ -20,7 +20,7 @@ pub trait EncoderSensor {
 
     fn reset_position(&mut self);
 
-    async fn read_raw_debug(&mut self) -> Result<u16, Self::Error> {
+    fn read_raw_debug(&mut self) -> Result<u16, Self::Error> {
         unimplemented!()
     }
 

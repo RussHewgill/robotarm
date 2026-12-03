@@ -333,7 +333,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         let dir = self.sensor_direction.multiplier();
 
         // let _ = self.encoder.update(t_us).await;
-        match self.encoder.update(t_us).await {
+        match self.encoder.update(t_us) {
             Ok(_) => {}
             Err(_) => {
                 // self.disable();
