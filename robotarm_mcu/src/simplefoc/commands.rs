@@ -140,8 +140,15 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
             } => {
                 let _ = self.debug_queue.push_back(cmd);
             }
+            SerialCommand::RequestADRCStatus {
+                motor_id,
+                msg_id,
+                timeout,
+            } => {
+                let _ = self.debug_queue.push_back(cmd);
+            }
             _ => {
-                // debug!("Received command: {:?}", cmd);
+                debug!("Unhandled command: {:?}", cmd);
             }
         }
 

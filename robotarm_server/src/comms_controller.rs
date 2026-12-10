@@ -4,6 +4,7 @@ use tracing::{debug, error, info, trace, warn};
 use std::{collections::HashMap, time::Duration};
 use tokio::{
     sync::mpsc::{UnboundedReceiver, UnboundedSender},
+    task::JoinHandle,
     time::Interval,
 };
 
@@ -24,7 +25,7 @@ pub struct CommsController {
 
     timeouts: HashMap<u8, Option<robotarm_protocol::Timeout>>,
     // msg_id_counter: MsgID,
-    // motor_status_timers: HashMap<MotorId, Interval>,
+    motor_status_timers: HashMap<MotorId, JoinHandle<()>>,
     motor_status_timers_rx: tokio::sync::mpsc::Receiver<(MotorId, bool, bool)>,
     motor_status_timers_tx: tokio::sync::mpsc::Sender<(MotorId, bool, bool)>,
 
@@ -45,7 +46,7 @@ impl CommsController {
             web_rx,
             web_tx,
             timeouts: HashMap::new(),
-            // motor_status_timers: HashMap::new(),
+            motor_status_timers: HashMap::new(),
             motor_status_timers_rx,
             motor_status_timers_tx,
             msg_id_counter: 0,
@@ -176,9 +177,15 @@ impl CommsController {
                         configs,
                     }
                 }
-                SerialCommand::RequestADRCStatus { .. } => {
-                    unimplemented!()
-                }
+                SerialCommand::RequestADRCStatus { .. } => SerialLogMessage::ADRCDebugData {
+                    motor_id: MotorId(u8::MAX),
+                    timestamp: u64::MAX,
+                    msg_id: MsgID::MAX,
+                    vs: [0.; 2],
+                    state: [0.; 3],
+                    u: 0.,
+                    u0: 0.,
+                },
                 _ => return None,
             };
 
@@ -292,12 +299,17 @@ impl CommsController {
                 send_adrc_status,
             } => {
                 debug!("Starting request timer for motor_id: {:?}", motor_id);
+
+                if let Some(handle) = self.motor_status_timers.get(&motor_id) {
+                    handle.abort();
+                }
+
                 let mut interval =
                     tokio::time::interval(Duration::from_micros(1_000_000 / frequency as u64));
-                // self.motor_status_timers.insert(motor_id, interval);
+                // self.motor_status_timers.insert(motor_id, interval.clone());
 
                 let tx = self.motor_status_timers_tx.clone();
-                tokio::spawn(async move {
+                let handle = tokio::spawn(async move {
                     loop {
                         interval.tick().await;
                         // debug!("Request timer tick for motor_id: {:?}", motor_id);
@@ -308,6 +320,7 @@ impl CommsController {
                         // let _ = tx.send((motor_id, send_motor_status, send_adrc_status)).await;
                     }
                 });
+                self.motor_status_timers.insert(motor_id, handle);
             }
         }
     }

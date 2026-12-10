@@ -11,7 +11,7 @@ mod comms;
 mod configs;
 mod hardware;
 mod init;
-// mod panic;
+mod panic;
 mod simplefoc;
 
 use defmt::{debug, error, info, trace, warn};
@@ -19,7 +19,7 @@ use robotarm_protocol::{SerialLogMessage, SerialPacket};
 use static_cell::StaticCell;
 
 use defmt_rtt as _;
-use panic_probe as _;
+// use panic_probe as _;
 
 use embassy_executor::{Spawner, raw};
 use embassy_rp::{bind_interrupts, gpio::Output, pwm::SetDutyCycle};
@@ -2254,25 +2254,18 @@ async fn main(spawner: Spawner) {
 }
 
 // Panic test
-#[cfg(feature = "nope")]
-// #[embassy_executor::main]
+// #[cfg(feature = "nope")]
+#[embassy_executor::main]
 async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
 
     debug!("Starting Panic test");
 
+    Timer::after_millis(100).await;
+
     // panic!("test panic");
 
-    let mut led0 = Output::new(p.PIN_25, embassy_rp::gpio::Level::Low);
-
-    #[cfg(feature = "nope")]
-    for _ in 0..2 {
-        led0.set_low();
-        Timer::after_millis(300).await;
-        led0.set_high();
-        Timer::after_millis(300).await;
-    }
-
+    // let mut led0 = Output::new(p.PIN_25, embassy_rp::gpio::Level::Low);
     // loop {
     //     led0.set_low();
     //     Timer::after_millis(300).await;
@@ -2280,11 +2273,38 @@ async fn main(spawner: Spawner) {
     //     Timer::after_millis(300).await;
     // }
 
-    // Timer::after_millis(1000).await;
+    #[cfg(feature = "nope")]
+    {
+        let mut pwr = Output::new(p.PIN_23, embassy_rp::gpio::Level::High);
+        Timer::after_millis(5).await;
 
-    // let embassy_rp::pio::Pio {
-    //     mut common, sm0, ..
-    // } = embassy_rp::pio::Pio::new(p.PIO0, Irqs);
+        let embassy_rp::pio::Pio {
+            mut common, sm0, ..
+        } = embassy_rp::pio::Pio::new(p.PIO0, Irqs);
+
+        let program = embassy_rp::pio_programs::ws2812::PioWs2812Program::new(&mut common);
+        // let mut rgb_led = embassy_rp::pio_programs::ws2812::PioWs2812::with_color_order(
+        //     &mut common,
+        //     sm0,
+        //     p.DMA_CH0,
+        //     crate::Irqs,
+        //     p.PIN_22,
+        //     &program,
+        // );
+
+        let mut rgb_led = embassy_rp::pio_programs::ws2812::PioWs2812::new(
+            &mut common,
+            sm0,
+            p.DMA_CH0,
+            crate::Irqs,
+            p.PIN_22,
+            &program,
+        );
+
+        let color = smart_leds::RGB8 { r: 0, g: 0, b: 255 };
+
+        rgb_led.write(&[color]).await;
+    }
 
     // let mut leds =
     //     crate::hardware::rgb_led::StatusLEDs::new(led0, common, sm0, p.DMA_CH0, p.PIN_22);
@@ -2302,6 +2322,8 @@ async fn main(spawner: Spawner) {
         let pin = 22;
         let pin_pwr = 23;
         use embassy_rp::pac;
+
+        let mut led_pwr = Output::new(p.PIN_23, embassy_rp::gpio::Level::High);
 
         // set pin to SIO
         pac::IO_BANK0.gpio(pin).ctrl().write(|w| {
@@ -2409,6 +2431,9 @@ async fn main(spawner: Spawner) {
         //
     }
 
+    Timer::after_millis(500).await;
+    // crate::panic::ws2812_panic_red();
+
     panic!("Test panic");
 
     //
@@ -2476,9 +2501,169 @@ async fn main(spawner: Spawner) {
     //
 }
 
+// Current sensor test
+#[cfg(feature = "nope")]
+// #[embassy_executor::main]
+async fn main(spawner: Spawner) {
+    let p = embassy_rp::init(Default::default());
+
+    debug!("Starting Current Sensor test");
+
+    let mut pwm_driver = {
+        let supply_voltage = 12.0;
+        let voltage_limit = 4.0;
+
+        let mut c = embassy_rp::pwm::Config::default();
+        // let desired_freq_hz = 24_000 * 2;
+        let desired_freq_hz = 24_000 * 2 * 2;
+        let clock_freq_hz = embassy_rp::clocks::clk_sys_freq();
+
+        let div = 1;
+        let period = (clock_freq_hz / (desired_freq_hz * div as u32)) as u16 - 1;
+
+        c.top = period;
+        c.divider = div.into();
+        c.phase_correct = true;
+
+        let pwm0 = embassy_rp::pwm::Pwm::new_output_b(p.PWM_SLICE4, p.PIN_9, c.clone());
+        let pwm1 = embassy_rp::pwm::Pwm::new_output_a(p.PWM_SLICE5, p.PIN_10, c.clone());
+        let pwm2 = embassy_rp::pwm::Pwm::new_output_a(p.PWM_SLICE6, p.PIN_12, c.clone());
+
+        let enable_pin = embassy_rp::gpio::Output::new(p.PIN_11, embassy_rp::gpio::Level::Low);
+        let driver: simplefoc::pwm_driver::PWMDriver<'static> =
+            crate::simplefoc::pwm_driver::PWMDriver::new(
+                pwm0,
+                pwm1,
+                pwm2,
+                enable_pin,
+                c.clone(),
+                voltage_limit,
+                supply_voltage,
+            );
+
+        driver
+    };
+
+    // #[cfg(feature = "nope")]
+    let mut ina240 = {
+        let spi_bus = {
+            let miso = p.PIN_4;
+            let mosi = p.PIN_3;
+            let sck = p.PIN_2;
+
+            let spi = embassy_rp::spi::Spi::new_blocking(
+                p.SPI0,
+                sck,
+                mosi,
+                miso,
+                embassy_rp::spi::Config::default(),
+            );
+
+            // let spi_bus = hardware::SPI_BUS0.init(embassy_sync::mutex::Mutex::new(spi));
+            let spi_bus = hardware::SPI_BUS0.init(embassy_sync::blocking_mutex::Mutex::new(
+                core::cell::RefCell::new(spi),
+            ));
+            spi_bus
+        };
+
+        let mut cs = embassy_rp::gpio::Output::new(p.PIN_17, embassy_rp::gpio::Level::High);
+
+        let spi_cfg = embassy_rp::spi::Config::default();
+
+        let mut spi_dev = embassy_embedded_hal::shared_bus::blocking::spi::SpiDeviceWithConfig::new(
+            spi_bus, cs, spi_cfg,
+        );
+
+        let mut ina240 = crate::hardware::ina240::INA240::new(spi_dev);
+        ina240
+    };
+
+    let mut pin0 = embassy_rp::gpio::Output::new(p.PIN_1, embassy_rp::gpio::Level::High);
+    let mut pin1 = embassy_rp::gpio::Output::new(p.PIN_16, embassy_rp::gpio::Level::High);
+
+    #[cfg(feature = "nope")]
+    {
+        let miso = p.PIN_4;
+        let mosi = p.PIN_3;
+        let sck = p.PIN_2;
+
+        let mut config = embassy_rp::spi::Config::default();
+        config.frequency = 4_000_000;
+        config.polarity = embassy_rp::spi::Polarity::IdleHigh;
+        config.phase = embassy_rp::spi::Phase::CaptureOnSecondTransition;
+
+        let mut spi = embassy_rp::spi::Spi::new_blocking(p.SPI0, sck, mosi, miso, config);
+
+        let mut cs = embassy_rp::gpio::Output::new(p.PIN_17, embassy_rp::gpio::Level::High);
+
+        use embedded_hal::spi::SpiBus;
+
+        let addr0 = 0x00;
+        let addr1 = 0x01 << 3;
+
+        for _ in 0..10 {
+            // ina240.read_currents();
+            cs.set_low();
+            let mut buf0 = [0u8; 2];
+            if let Err(e) = spi.transfer(&mut buf0, &[addr0, 0x00]) {
+                error!("Failed to transfer SPI");
+            }
+            cs.set_high();
+            let raw0 = u16::from_be_bytes(buf0) & 0x0FFF;
+            debug!("bits: {:08b} {:08b}, raw: {}", buf0[0], buf0[1], raw0);
+            Timer::after_millis(1).await;
+        }
+    }
+
+    for _ in 0..10 {
+        ina240.read_currents();
+        Timer::after_millis(1).await;
+    }
+
+    // pwm_driver.enable();
+
+    // let x = 0.5;
+
+    // pwm_driver.set_duty_cycles_f32(0., 0., 0.);
+    // Timer::after_millis(1).await;
+    // ina240.read_currents();
+    // Timer::after_millis(500).await;
+
+    // pwm_driver.set_duty_cycles_f32(x, 0., 0.);
+    // Timer::after_millis(1).await;
+    // ina240.read_currents();
+    // Timer::after_millis(500).await;
+
+    // pwm_driver.set_duty_cycles_f32(0., x, 0.);
+    // Timer::after_millis(1).await;
+    // ina240.read_currents();
+    // Timer::after_millis(500).await;
+
+    // pwm_driver.set_duty_cycles_f32(0., 0., x);
+    // Timer::after_millis(1).await;
+    // ina240.read_currents();
+    // Timer::after_millis(500).await;
+
+    // pwm_driver.set_duty_cycles_f32(0., 0., 0.);
+    // Timer::after_millis(1).await;
+    // ina240.read_currents();
+    // Timer::after_millis(500).await;
+
+    // pwm_driver.disable();
+
+    // #[cfg(feature = "nope")]
+    // loop {
+    //     ina240.read_currents();
+
+    //     Timer::after_millis(1000).await;
+    // }
+
+    //
+}
+
 /// MARK: Main
-// #[cfg(feature = "nope")]
-#[cortex_m_rt::entry]
+#[cfg(feature = "nope")]
+// #[cortex_m_rt::entry]
 fn main() -> ! {
     let p = embassy_rp::init(Default::default());
 
@@ -2510,17 +2695,6 @@ fn main() -> ! {
         let mosi = p.PIN_3;
         let sck = p.PIN_2;
 
-        // let spi = embassy_rp::spi::Spi::new(
-        //     p.SPI0,
-        //     sck,
-        //     mosi,
-        //     miso,
-        //     p.DMA_CH2,
-        //     p.DMA_CH3,
-        //     Irqs,
-        //     embassy_rp::spi::Config::default(),
-        // );
-
         let spi = embassy_rp::spi::Spi::new_blocking(
             p.SPI0,
             sck,
@@ -2550,7 +2724,6 @@ fn main() -> ! {
         crate::hardware::mt6816::Mt6816::new(spi_dev)
     };
 
-    // flipped
     let pwm_driver = {
         let supply_voltage = 12.0;
         let voltage_limit = 1.0;
@@ -2570,13 +2743,11 @@ fn main() -> ! {
         let pwm0 = embassy_rp::pwm::Pwm::new_output_b(p.PWM_SLICE4, p.PIN_9, c.clone());
         let pwm1 = embassy_rp::pwm::Pwm::new_output_a(p.PWM_SLICE5, p.PIN_10, c.clone());
         let pwm2 = embassy_rp::pwm::Pwm::new_output_a(p.PWM_SLICE6, p.PIN_12, c.clone());
-        // let pwm12 = embassy_rp::pwm::Pwm::new_output_ab(p.PWM_SLICE2, p.PIN_9, p.PIN_10, c.clone());
 
         let enable_pin = embassy_rp::gpio::Output::new(p.PIN_11, embassy_rp::gpio::Level::Low);
         let driver: simplefoc::pwm_driver::PWMDriver<'static> =
             crate::simplefoc::pwm_driver::PWMDriver::new(
                 pwm0,
-                // pwm12,
                 pwm1,
                 pwm2,
                 enable_pin,

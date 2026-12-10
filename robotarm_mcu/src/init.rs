@@ -228,8 +228,8 @@ pub async fn foc_loop<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
                 freq
             );
 
-            let angle = foc.get_mechanical_angle();
-            debug!("angle: {:?}", angle);
+            // let angle = foc.get_mechanical_angle();
+            // debug!("angle: {:?}", angle);
 
             // let acc = embassy_rp::pac::XIP_CTRL.ctr_acc().read();
             // let hit = embassy_rp::pac::XIP_CTRL.ctr_hit().read();

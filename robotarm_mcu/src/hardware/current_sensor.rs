@@ -7,13 +7,9 @@ use crate::simplefoc::types::{_1_SQRT3, _2_SQRT3, ABCurrents, DQCurrents, PhaseC
 pub trait CurrentSensor {
     type Error: core::fmt::Debug;
 
-    async fn driver_align(
-        &mut self,
-        voltage: f32,
-        modulation_centered: bool,
-    ) -> Result<(), Self::Error>;
+    fn driver_align(&mut self, voltage: f32, modulation_centered: bool) -> Result<(), Self::Error>;
 
-    async fn init(&mut self) -> Result<(), Self::Error>;
+    fn init(&mut self) -> Result<(), Self::Error>;
 
     fn prev_phase_currents(&self) -> Option<PhaseCurrents>;
     fn prev_foc_currents(&self) -> Option<DQCurrents>;
@@ -43,7 +39,7 @@ pub trait CurrentSensor {
         Ok(dq_currents)
     }
 
-    async fn get_dc_current(&mut self, electrical_angle: f32) -> Result<f32, Self::Error> {
+    fn get_dc_current(&mut self, electrical_angle: f32) -> Result<f32, Self::Error> {
         // let currents = self.get_phase_currents().await?;
         let currents = self.get_phase_currents()?;
 
@@ -106,7 +102,7 @@ pub trait CurrentSensor {
 impl CurrentSensor for () {
     type Error = ();
 
-    async fn init(&mut self) -> Result<(), Self::Error> {
+    fn init(&mut self) -> Result<(), Self::Error> {
         unimplemented!()
     }
 
@@ -123,11 +119,7 @@ impl CurrentSensor for () {
         unimplemented!()
     }
 
-    async fn driver_align(
-        &mut self,
-        voltage: f32,
-        modulation_centered: bool,
-    ) -> Result<(), Self::Error> {
+    fn driver_align(&mut self, voltage: f32, modulation_centered: bool) -> Result<(), Self::Error> {
         unimplemented!()
     }
 

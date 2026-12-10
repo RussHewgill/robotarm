@@ -70,7 +70,7 @@ impl<'a> PWMDriver<'a> {
             max_duty_cycle,
         };
 
-        out.enable();
+        // out.enable();
 
         out
 

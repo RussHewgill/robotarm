@@ -169,7 +169,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         // // self.pid_angle.limit = self.motor.limit_velocity;
 
         if let Some(current_sensor) = &mut self.current_sensor {
-            current_sensor.init().await.unwrap();
+            current_sensor.init().unwrap();
         }
 
         // self.motor_status = FOCStatus::MotorCalibrating;

@@ -615,13 +615,31 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
                     msg_id,
                     timeout,
                 } => {
-                    let msg = robotarm_protocol::SerialLogMessage::MotorStatus {
+                    let msg = SerialLogMessage::MotorStatus {
                         motor_id,
                         timestamp: t_us,
                         msg_id,
                         position: self.get_mechanical_angle(),
                         output_position: 0.,
                         velocity: self.shaft_velocity,
+                    };
+
+                    self.logger.send_log_msg(msg);
+                }
+                SerialCommand::RequestADRCStatus {
+                    motor_id,
+                    msg_id,
+                    timeout,
+                } => {
+                    let (vs, state, u, u0) = self.state_observer.get_internals();
+                    let msg = SerialLogMessage::ADRCDebugData {
+                        motor_id,
+                        timestamp: t_us,
+                        msg_id,
+                        vs,
+                        state,
+                        u,
+                        u0,
                     };
 
                     self.logger.send_log_msg(msg);
