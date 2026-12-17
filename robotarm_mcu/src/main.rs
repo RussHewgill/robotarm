@@ -2254,8 +2254,8 @@ async fn main(spawner: Spawner) {
 }
 
 // Panic test
-// #[cfg(feature = "nope")]
-#[embassy_executor::main]
+#[cfg(feature = "nope")]
+// #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
 
@@ -2502,16 +2502,17 @@ async fn main(spawner: Spawner) {
 }
 
 // Current sensor test
-#[cfg(feature = "nope")]
-// #[embassy_executor::main]
+// #[cfg(feature = "nope")]
+#[embassy_executor::main]
 async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
 
     debug!("Starting Current Sensor test");
 
+    let voltage_limit = 2.0;
+
     let mut pwm_driver = {
         let supply_voltage = 12.0;
-        let voltage_limit = 4.0;
 
         let mut c = embassy_rp::pwm::Config::default();
         // let desired_freq_hz = 24_000 * 2;
@@ -2578,78 +2579,59 @@ async fn main(spawner: Spawner) {
         ina240
     };
 
-    let mut pin0 = embassy_rp::gpio::Output::new(p.PIN_1, embassy_rp::gpio::Level::High);
-    let mut pin1 = embassy_rp::gpio::Output::new(p.PIN_16, embassy_rp::gpio::Level::High);
+    // let mut pin0 = embassy_rp::gpio::Output::new(p.PIN_1, embassy_rp::gpio::Level::High);
+    // let mut pin1 = embassy_rp::gpio::Output::new(p.PIN_16, embassy_rp::gpio::Level::High);
 
     #[cfg(feature = "nope")]
     {
-        let miso = p.PIN_4;
-        let mosi = p.PIN_3;
-        let sck = p.PIN_2;
+        pwm_driver.enable();
 
-        let mut config = embassy_rp::spi::Config::default();
-        config.frequency = 4_000_000;
-        config.polarity = embassy_rp::spi::Polarity::IdleHigh;
-        config.phase = embassy_rp::spi::Phase::CaptureOnSecondTransition;
+        let x = 2.0;
 
-        let mut spi = embassy_rp::spi::Spi::new_blocking(p.SPI0, sck, mosi, miso, config);
-
-        let mut cs = embassy_rp::gpio::Output::new(p.PIN_17, embassy_rp::gpio::Level::High);
-
-        use embedded_hal::spi::SpiBus;
-
-        let addr0 = 0x00;
-        let addr1 = 0x01 << 3;
-
-        for _ in 0..10 {
-            // ina240.read_currents();
-            cs.set_low();
-            let mut buf0 = [0u8; 2];
-            if let Err(e) = spi.transfer(&mut buf0, &[addr0, 0x00]) {
-                error!("Failed to transfer SPI");
-            }
-            cs.set_high();
-            let raw0 = u16::from_be_bytes(buf0) & 0x0FFF;
-            debug!("bits: {:08b} {:08b}, raw: {}", buf0[0], buf0[1], raw0);
-            Timer::after_millis(1).await;
-        }
-    }
-
-    for _ in 0..10 {
-        ina240.read_currents();
+        pwm_driver.set_duty_cycles_f32(0., 0., 0.);
         Timer::after_millis(1).await;
+        ina240.read_currents();
+        Timer::after_millis(1000).await;
+
+        debug!("Setting phase A to {}", x);
+        pwm_driver.set_duty_cycles_f32(x, 0., 0.);
+        Timer::after_millis(1).await;
+        ina240.read_currents();
+        Timer::after_millis(1000).await;
+
+        debug!("Setting phase B to {}", x);
+        pwm_driver.set_duty_cycles_f32(0., x, 0.);
+        Timer::after_millis(1).await;
+        ina240.read_currents();
+        Timer::after_millis(1000).await;
+
+        debug!("Setting phase C to {}", x);
+        pwm_driver.set_duty_cycles_f32(0., 0., x);
+        Timer::after_millis(1).await;
+        ina240.read_currents();
+        Timer::after_millis(1000).await;
+
+        pwm_driver.set_duty_cycles_f32(0., 0., 0.);
+        Timer::after_millis(1).await;
+        ina240.read_currents();
+        Timer::after_millis(1000).await;
+
+        pwm_driver.disable();
     }
 
-    // pwm_driver.enable();
+    pwm_driver.enable();
+    pwm_driver.set_duty_cycles_f32(0., 0., 0.);
+    ina240.find_offset();
 
-    // let x = 0.5;
+    // crate::simplefoc::algorithms::current_control::align_current_sensor(
+    //     &mut pwm_driver,
+    //     &mut ina240,
+    //     voltage_limit,
+    //     true,
+    // )
+    // .await;
 
-    // pwm_driver.set_duty_cycles_f32(0., 0., 0.);
-    // Timer::after_millis(1).await;
-    // ina240.read_currents();
-    // Timer::after_millis(500).await;
-
-    // pwm_driver.set_duty_cycles_f32(x, 0., 0.);
-    // Timer::after_millis(1).await;
-    // ina240.read_currents();
-    // Timer::after_millis(500).await;
-
-    // pwm_driver.set_duty_cycles_f32(0., x, 0.);
-    // Timer::after_millis(1).await;
-    // ina240.read_currents();
-    // Timer::after_millis(500).await;
-
-    // pwm_driver.set_duty_cycles_f32(0., 0., x);
-    // Timer::after_millis(1).await;
-    // ina240.read_currents();
-    // Timer::after_millis(500).await;
-
-    // pwm_driver.set_duty_cycles_f32(0., 0., 0.);
-    // Timer::after_millis(1).await;
-    // ina240.read_currents();
-    // Timer::after_millis(500).await;
-
-    // pwm_driver.disable();
+    pwm_driver.disable();
 
     // #[cfg(feature = "nope")]
     // loop {

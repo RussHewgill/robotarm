@@ -511,10 +511,6 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         (0.0, 0.0)
     }
 
-    async fn align_current_sensor(&mut self) {
-        unimplemented!()
-    }
-
     pub fn _set_phase_pwm(&mut self, duty_a: f32, duty_b: f32, duty_c: f32) {
         self.pwm_driver.set_duty_cycles_f32(duty_a, duty_b, duty_c);
     }

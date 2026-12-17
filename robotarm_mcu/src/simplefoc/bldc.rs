@@ -29,6 +29,7 @@ pub struct BLDCMotor {
     pub(super) target_shaft_angle: f32,
 
     pub(super) voltage: DQVoltages,
+    /// as measured, post low-pass filtering
     pub(super) current: DQCurrents,
 
     pub(super) estimated_back_emf: f32,

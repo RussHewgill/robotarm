@@ -151,37 +151,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
                 unimplemented!()
             }
             TorqueControlType::FOCCurrent => {
-                let Some(current_sensor) = &mut self.current_sensor else {
-                    error!("FOC current control requires a current sensor");
-                    unimplemented!()
-                };
-
-                // let Some(current) = current_sensor.prev_foc_currents() else {
-                //     error!("FOC current control requires a current sensor reading");
-                //     unimplemented!()
-                // };
-
-                if let Some(current) = current_sensor.prev_foc_currents() {
-                    // filter values
-                    self.motor.current.q =
-                        self.lpf_current_q.filter_with_timestamp(current.q, t_us);
-                    self.motor.current.d =
-                        self.lpf_current_d.filter_with_timestamp(current.d, t_us);
-
-                    // calculate the phase voltages
-                    self.motor.voltage.q = self.pid_current_q.update(
-                        self.motor.target_current,
-                        self.motor.current.q,
-                        t_us,
-                    );
-                    self.motor.voltage.d =
-                        self.pid_current_d.update(0., self.motor.current.d, t_us);
-
-                    self.motor.voltage.q += self.feed_forward_current.q;
-                    self.motor.voltage.d += self.feed_forward_current.d;
-                } else {
-                    error!("FOC current control requires a current sensor reading");
-                }
+                self.torque_foc_current(t_us, electrical_angle).await;
             }
         }
 
@@ -200,6 +170,38 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         }
 
         self.set_phase_voltage(self.motor.voltage.q, self.motor.voltage.d, electrical_angle);
+    }
+
+    async fn torque_foc_current(&mut self, t_us: u64, electrical_angle: f32) {
+        let Some(current_sensor) = &mut self.current_sensor else {
+            error!("FOC current control requires a current sensor");
+            unimplemented!()
+        };
+
+        let Some(current) = current_sensor.prev_foc_currents() else {
+            error!("FOC current control requires a current sensor reading");
+            return;
+        };
+
+        // filter values
+        self.motor.current.q = self.lpf_current_q.filter_with_timestamp(current.q, t_us);
+        self.motor.current.d = self.lpf_current_d.filter_with_timestamp(current.d, t_us);
+
+        // calculate the phase voltages
+        self.motor.voltage.q =
+            self.pid_current_q
+                .update(self.motor.target_current, self.motor.current.q, t_us);
+        self.motor.voltage.d = self.pid_current_d.update(0., self.motor.current.d, t_us);
+
+        // // d voltage - lag compensation
+        // if(_isset(axis_inductance.q)) voltage.d = _constrain( voltage.d - current_sp*shaft_velocity*pole_pairs*axis_inductance.q, -voltage_limit, voltage_limit);
+        // // q voltage - cross coupling compensation - TODO verify
+        // if(_isset(axis_inductance.d)) voltage.q = _constrain( voltage.q + current.d*shaft_velocity*pole_pairs*axis_inductance.d, -voltage_limit, voltage_limit);
+
+        self.motor.voltage.q += self.feed_forward_current.q;
+        self.motor.voltage.d += self.feed_forward_current.d;
+
+        //
     }
 
     #[inline(always)]

@@ -17,6 +17,7 @@ pub struct INA240<T: Instance + 'static> {
     prev_phase_currents: Option<crate::simplefoc::types::PhaseCurrents>,
     prev_foc_currents: Option<crate::simplefoc::types::DQCurrents>,
 
+    offset: u16,
     prev_raw: (f32, f32),
 }
 
@@ -43,41 +44,83 @@ impl<T: embassy_rp::spi::Instance + 'static> INA240<T> {
             spi,
             prev_phase_currents: None,
             prev_foc_currents: None,
+            offset: 2048,
             prev_raw: (0.0, 0.0),
         }
     }
 
-    /// first read always returns IN1
-    pub fn read_currents(&mut self) {
+    pub fn find_offset(&mut self) {
+        let mut avg_a = 0i32;
+        let mut avg_b = 0i32;
+
+        let n = 100;
+        for i in 0..n {
+            let (a, b) = self.read_raw();
+            avg_a += a as i32;
+            avg_b += b as i32;
+
+            embassy_time::block_for(embassy_time::Duration::from_millis(3));
+        }
+
+        avg_a /= n;
+        avg_b /= n;
+
+        self.offset = ((avg_a + avg_b) / 2) as u16;
+
+        debug!("Setting current sensor offset: {}", self.offset);
+    }
+
+    fn read_raw(&mut self) -> (u16, u16) {
         let (addr0, addr1) = (0x00 << 3, 0x01 << 3);
 
-        // let mut buf0 = [0u8; 2];
-        // if let Err(e) = self.spi.transfer(&mut buf0, &[addr1, 0x00]) {
-        //     error!("Failed to transfer SPI");
-        // }
-
         let mut buf0 = [0u8; 2];
-        if let Err(e) = self.spi.transfer(&mut buf0, &[addr0, 0x00]) {
+        if let Err(e) = self.spi.transfer(&mut buf0, &[addr1, 0x00]) {
             error!("Failed to transfer SPI");
         }
 
         // debug!("bits: {:08b} {:08b}", buf0[0], buf0[1]);
-        let raw0 = u16::from_be_bytes(buf0) & 0x0FFF;
-        debug!("bits: {:08b} {:08b}, raw: {}", buf0[0], buf0[1], raw0);
-
-        // let mut buf1 = [0u8; 2];
-        // if let Err(e) = self.spi.transfer(&mut buf1, &[addr0, 0x00]) {
-        //     error!("Failed to transfer SPI");
-        // }
-
         // let raw0 = u16::from_be_bytes(buf0) & 0x0FFF;
-        // let raw1 = u16::from_be_bytes(buf1) & 0x0FFF;
+        // debug!("bits: {:08b} {:08b}, raw: {}", buf0[0], buf0[1], raw0);
 
-        // debug!("raw0: {}", raw0);
-        // debug!("raw1: {}", raw1);
-        // debug!("raw0: {} raw1: {}", raw0, raw1);
+        let mut buf1 = [0u8; 2];
+        if let Err(e) = self.spi.transfer(&mut buf1, &[addr0, 0x00]) {
+            error!("Failed to transfer SPI");
+        }
 
-        //
+        // range: 0-4096, 2048 = 0
+        let voltage0 = u16::from_be_bytes(buf0) & 0x0FFF;
+        let voltage1 = u16::from_be_bytes(buf1) & 0x0FFF;
+
+        (voltage0, voltage1)
+    }
+
+    /// first read always returns IN1
+    pub fn read_currents(&mut self) -> (f32, f32) {
+        let (voltage0, voltage1) = self.read_raw();
+
+        let offset = 2048.0;
+
+        let current0 = self.raw_to_amps(voltage0 as f32, offset);
+        let current1 = self.raw_to_amps(voltage1 as f32, offset);
+
+        // debug!("Current0: {}", current0);
+        // debug!("Current1: {}", current1);
+
+        self.prev_raw = (current0, current1);
+
+        (current0, current1)
+    }
+
+    fn raw_to_amps(&self, raw: f32, offset: f32) -> f32 {
+        const GAIN: f32 = 50.0; // 50 V/V
+        const RESISTANCE: f32 = 0.025; // 25 mOhm
+
+        const VREF: f32 = 3.3;
+        // (raw - offset) / (vref / (4096. * resistance * gain))
+
+        const AMPS_PER_BIT: f32 = VREF / (4096. * RESISTANCE * GAIN);
+
+        (raw - offset) * AMPS_PER_BIT
     }
 }
 
@@ -111,23 +154,19 @@ impl<T: embassy_rp::spi::Instance + 'static> CurrentSensor for INA240<T> {
     }
 
     fn prev_raw_currents(&self) -> (f32, f32) {
-        self.prev_raw
+        (self.prev_raw.0 as f32, self.prev_raw.1 as f32)
     }
 
+    /// A, C hardcoded by PCB layout
     fn get_phase_currents(
         &mut self,
     ) -> Result<crate::simplefoc::types::PhaseCurrents, Self::Error> {
-        // debug!("Reading currents from INA240");
-        // let (a, b) = self.read_voltage().await;
+        let (a, c) = self.read_currents();
 
-        // let (a, b) = (1.0, 0.0);
+        let currents = crate::simplefoc::types::PhaseCurrents { a, b: 0.0, c };
 
-        // let currents = crate::simplefoc::types::PhaseCurrents::Two { a, b };
-        // let currents = crate::simplefoc::types::PhaseCurrents { a, b };
+        self.prev_phase_currents = Some(currents);
 
-        // self.prev_phase_currents = Some(currents);
-
-        // Ok(currents)
-        unimplemented!()
+        Ok(currents)
     }
 }

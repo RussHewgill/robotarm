@@ -23,11 +23,11 @@ pub trait CurrentSensor {
 
         // let currents = PhaseCurrents { a: 0.0, b: 0.0 };
 
-        // let ab_currents = self.get_ab_currents(currents).await;
+        let ab_currents = self.get_ab_currents(currents);
 
-        // let dq_currents = self.get_dq_currents(ab_currents, electrical_angle).await;
+        let dq_currents = self.get_dq_currents(ab_currents, electrical_angle);
 
-        let dq_currents = DQCurrents { d: 1.0, q: 0.5 };
+        // let dq_currents = DQCurrents { d: 1.0, q: 0.5 };
         // let dq_currents = DQCurrents { d: currents.};
         // let dq_currents = DQCurrents {
         //     d: ab_currents.alpha,
@@ -94,6 +94,24 @@ pub trait CurrentSensor {
             d: ab_current.alpha * ct + ab_current.beta * st,
             q: ab_current.beta * ct - ab_current.alpha * st,
         }
+    }
+
+    fn get_average_currents(&mut self) -> Result<PhaseCurrents, Self::Error> {
+        let mut a = 0.0;
+        let mut b = 0.0;
+        let mut c = 0.0;
+
+        for i in 0..100 {
+            let currents = self.get_phase_currents()?;
+
+            a = a * 0.6 + 0.4 * currents.a;
+            b = b * 0.6 + 0.4 * currents.b;
+            c = c * 0.6 + 0.4 * currents.c;
+
+            embassy_time::block_for(embassy_time::Duration::from_millis(3));
+        }
+
+        Ok(PhaseCurrents { a, b, c })
     }
 
     // async fn update(&mut self, ts_us: u64) -> Result<(), Self::Error>;

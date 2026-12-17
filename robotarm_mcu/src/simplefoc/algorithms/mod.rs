@@ -1,4 +1,5 @@
 pub mod adrc;
+pub mod current_control;
 pub mod lowpass;
 pub mod luenberger;
 pub mod pid;

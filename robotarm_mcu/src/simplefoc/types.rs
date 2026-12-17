@@ -42,6 +42,7 @@ pub struct DQCurrents {
 pub struct PhaseCurrents {
     pub a: f32,
     pub b: f32,
+    pub c: f32,
 }
 
 #[derive(defmt::Format, Default, Clone, Copy)]
