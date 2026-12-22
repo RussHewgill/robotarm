@@ -206,7 +206,7 @@ impl Rs485Comms {
                             return Some(());
                         }
                         Err(e) => {
-                            error!("Failed to send command to main task, retrying...");
+                            // error!("Failed to send command to main task, retrying...");
                             if retries >= 5 {
                                 error!(
                                     "Failed to send command after {} retries, dropping command",

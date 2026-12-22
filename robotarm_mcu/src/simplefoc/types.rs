@@ -63,7 +63,7 @@ impl SensorDirection {
     pub fn multiplier(&self) -> f32 {
         match self {
             SensorDirection::Unknown => {
-                defmt::warn!("Sensor direction unknown, cannot calculate velocity");
+                // defmt::warn!("Sensor direction unknown, cannot calculate velocity");
                 0.0
             }
             SensorDirection::CW => -1.0,

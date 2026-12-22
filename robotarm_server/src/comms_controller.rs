@@ -156,27 +156,29 @@ impl CommsController {
                     msg_id: MsgID::MAX,
                     position: 0.,
                     output_position: 0.,
+                    target_position: 0.,
                     velocity: 0.,
+                    current: (0., 0.),
                 },
-                SerialCommand::RequestSettings { .. } => {
-                    // absolute worst case?
-                    let mut configs = robotarm_protocol::MotorConfigs::empty();
-                    for _ in 0..configs.configs.capacity() {
-                        configs
-                            .configs
-                            .push(robotarm_protocol::MotorConfigValue::MotorParams {
-                                pole_pairs: u8::MAX,
-                                phase_resistance: 0.,
-                                motor_kv: 0.,
-                            })
-                            .unwrap();
-                    }
-                    SerialLogMessage::MotorsConfigs {
-                        motor_id: MotorId(u8::MAX),
-                        msg_id: MsgID::MAX,
-                        configs,
-                    }
-                }
+                SerialCommand::RequestSettings { .. } => SerialLogMessage::MotorConfig {
+                    motor_id: MotorId(u8::MAX),
+                    msg_id: MsgID::MAX,
+                    hardware_id: u64::MAX,
+
+                    direction_cw: true,
+                    pole_pairs: u8::MAX,
+                    phase_resistance: Some(0.0),
+                    motor_kv: Some(0.0),
+
+                    zero_electrical_angle: Some(0.0),
+
+                    voltage_limit: 0.0,
+
+                    b0: 0.0,
+                    speed_factor: 0.0,
+                    observer_bandwidth: 0.0,
+                    controller_bandwidth: 0.0,
+                },
                 SerialCommand::RequestADRCStatus { .. } => SerialLogMessage::ADRCDebugData {
                     motor_id: MotorId(u8::MAX),
                     timestamp: u64::MAX,

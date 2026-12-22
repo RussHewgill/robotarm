@@ -75,7 +75,7 @@ pub async fn core1_task(
     // Timer::after_millis(1).await;
     // foc.enable();
 
-    test_init(&mut foc).await;
+    // test_init(&mut foc).await;
 
     // foc_loop(&mut foc, &mut output_encoder).await;
     foc_loop(&mut foc).await;
@@ -93,9 +93,9 @@ async fn test_init(
         crate::hardware::mt6816::Mt6816<embassy_rp::peripherals::SPI0>,
     >,
 ) {
-    foc.init();
+    // foc.init();
 
-    debug!("Starting Init");
+    // debug!("Starting Init");
 
     // let t0 = embassy_rp::clocks::RoscRng::next_u8();
     // if t0 < 127 {
@@ -114,9 +114,9 @@ async fn test_init(
 
     foc.init_foc().await;
 
-    foc.disable();
+    // foc.disable();
 
-    debug!("Done init");
+    // debug!("Done init");
     //
 }
 
@@ -158,6 +158,9 @@ pub async fn foc_loop<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
     // embassy_rp::pac::XIP_CTRL.ctr_acc().write_value(0);
     // embassy_rp::pac::XIP_CTRL.ctr_hit().write_value(0);
 
+    // foc.disable();
+    // foc.set_status(crate::hardware::rgb_led::LEDState::Disabled);
+
     loop {
         yield_now().await;
 
@@ -172,9 +175,13 @@ pub async fn foc_loop<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
         // }
         foc.run_commands();
 
+        foc.process_async_commands().await;
+
         foc.loop_foc(t_us).await;
         foc.update_foc(t_us).await;
         foc.debug_loop(t_us).await;
+
+        foc.update_leds().await;
 
         #[cfg(feature = "nope")]
         if let Some(output_encoder) = &mut output_encoder {

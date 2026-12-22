@@ -57,29 +57,29 @@ impl WebsocketListener {
 
         loop {
             tokio::select! {
-            Ok(msg) = rx_msg.recv() => {
-                Self::handle_message_from_control(msg, &mut write).await;
-            },
-            // cmd = read.next() => Self::handle_message_from_websocket(cmd, &mut tx_command).await,
-            cmd = read.next() => {
-                match cmd {
-                    Some(Ok(Message::Binary(bytes))) => {
-                        if let Err(e) = Self::handle_message_from_websocket(bytes::Bytes::from(bytes), &mut tx_command).await {
-                            error!("Failed to handle message from websocket: {:?}", e);
+                Ok(msg) = rx_msg.recv() => {
+                    Self::handle_message_from_control(msg, &mut write).await;
+                },
+                // cmd = read.next() => Self::handle_message_from_websocket(cmd, &mut tx_command).await,
+                cmd = read.next() => {
+                    match cmd {
+                        Some(Ok(Message::Binary(bytes))) => {
+                            if let Err(e) = Self::handle_message_from_websocket(bytes::Bytes::from(bytes), &mut tx_command).await {
+                                error!("Failed to handle message from websocket: {:?}", e);
+                            }
+                        }
+                        Some(Ok(_)) => {
+                            error!("Unexpected WebSocket message");
+                        }
+                        Some(Err(e)) => {
+                            error!("WebSocket read error: {:?}", e);
+                        },
+                        None => {
+                            info!("WebSocket connection closed");
+                            break;
                         }
                     }
-                    Some(Ok(_)) => {
-                        error!("Unexpected WebSocket message");
-                    }
-                    Some(Err(e)) => {
-                        error!("WebSocket read error: {:?}", e);
-                    },
-                    None => {
-                        info!("WebSocket connection closed");
-                        break;
-                    }
                 }
-            }
             }
         }
     }

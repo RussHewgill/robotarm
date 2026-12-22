@@ -1,11 +1,15 @@
 use defmt::{debug, error, trace, warn};
 use robotarm_protocol::{
-    MotorId, SerialCommand, SerialLogMessage, saved_config::SavedConfig, types::MotionControlType,
+    ADRCParam, MotorConfigValue, MotorId, SerialCommand, SerialLogMessage,
+    saved_config::SavedConfig, types::MotionControlType,
 };
 
 use crate::{
     hardware::{current_sensor::CurrentSensor, encoder_sensor::EncoderSensor},
-    simplefoc::{foc_types::SimpleFOC, types::NOT_SET},
+    simplefoc::{
+        foc_types::SimpleFOC,
+        types::{NOT_SET, SensorDirection},
+    },
 };
 
 #[cfg(feature = "nope")]
@@ -82,13 +86,14 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
                 Some(angle) => self.zero_electric_angle = angle,
                 None => (),
             },
-            robotarm_protocol::MotorConfigValue::DebugLogging(_) => todo!(),
+            // robotarm_protocol::MotorConfigValue::DebugLogging(_) => todo!(),
             robotarm_protocol::MotorConfigValue::VoltageLimit(voltage_limit) => {
-                self.set_voltage_limit(voltage_limit);
-                self.state_observer.set_max_voltage(voltage_limit);
+                // self.set_voltage_limit(voltage_limit);
+                // self.state_observer.set_max_voltage(voltage_limit);
+                warn!("TODO: set voltage limit to {}", voltage_limit);
             }
             robotarm_protocol::MotorConfigValue::EncoderCalibrationEnabled(enable) => {
-                todo!()
+                warn!("TODO: set encoder calibration enabled to {}", enable);
             }
         }
     }
@@ -131,8 +136,19 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
             return;
         }
 
-        // #[cfg(feature = "nope")]
         match cmd {
+            SerialCommand::InitMotor { motor_id } => {
+                if let Err(e) = self
+                    .async_cmd_queue
+                    .push_back(SerialCommand::InitMotor { motor_id })
+                {
+                    warn!("Failed to push InitMotor command to async queue: {:?}", e);
+                }
+            }
+            SerialCommand::ResetADRC { motor_id } => {
+                self.state_observer.reset();
+            }
+
             SerialCommand::RequestMotorStatus {
                 motor_id,
                 msg_id,
@@ -146,6 +162,84 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
                 timeout,
             } => {
                 let _ = self.debug_queue.push_back(cmd);
+            }
+            SerialCommand::SetMotorEnabled { motor_id, enabled } => match (self.enabled, enabled) {
+                (true, true) => {}
+                (true, false) => self.disable(),
+                (false, true) => self.enable(),
+                (false, false) => {}
+            },
+            SerialCommand::SetMotorTarget {
+                motor_id,
+                motion_control,
+                target,
+            } => {
+                // debug!("Setting motor target: {:?}", target);
+                if motion_control == self.motion_control {
+                    match motion_control {
+                        MotionControlType::Angle => self.set_target_position(target),
+                        MotionControlType::Velocity => self.set_target_velocity(target),
+                        MotionControlType::Torque => self.set_target_torque(target),
+                        // _ => debug!("Unhandled motion control type: {:?}", motion_control),
+                        _ => {}
+                    }
+                }
+            }
+            SerialCommand::SetMotorConfig { motor_id, config } => {
+                self.set_config(config);
+            }
+            SerialCommand::SetADRCParam {
+                motor_id,
+                adrc_param,
+            } => {
+                debug!("Setting ADRC parameter: {:?}", adrc_param);
+                match adrc_param {
+                    ADRCParam::B0(Some(value)) => self.state_observer.set_b0(value),
+                    ADRCParam::SpeedFactor(Some(value)) => {
+                        self.state_observer.set_speed_factor(value)
+                    }
+                    ADRCParam::ObserverBandwidth(Some(value)) => {
+                        self.state_observer.set_observer_bandwidth(value)
+                    }
+                    ADRCParam::ControllerBandwidth(Some(value)) => {
+                        self.state_observer.set_controller_bandwidth(value)
+                    }
+                    _ => {}
+                }
+            }
+
+            SerialCommand::RequestSettings {
+                motor_id,
+                msg_id,
+                timeout,
+            } => {
+                debug!("Requesting motor settings for motor_id: {}", motor_id);
+                let (b0, speed_factor, observer_bandwidth, controller_bandwidth, _, _, _) =
+                    self.state_observer.get_params();
+                let msg = SerialLogMessage::MotorConfig {
+                    motor_id: self.id,
+                    msg_id,
+                    hardware_id: 0,
+
+                    direction_cw: self.sensor_direction == SensorDirection::CW,
+                    pole_pairs: self.motor.pole_pairs,
+                    phase_resistance: self.motor.phase_resistance,
+                    motor_kv: self.motor.motor_kv,
+
+                    zero_electrical_angle: if self.zero_electric_angle == NOT_SET {
+                        None
+                    } else {
+                        Some(self.zero_electric_angle)
+                    },
+
+                    voltage_limit: self.pwm_driver.voltage_limit,
+
+                    b0,
+                    speed_factor,
+                    observer_bandwidth,
+                    controller_bandwidth,
+                };
+                self.logger.send_log_msg(msg);
             }
             _ => {
                 debug!("Unhandled command: {:?}", cmd);
@@ -608,6 +702,36 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
             }
         }
     }
+}
+
+/// async commands
+impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, CURRENT> {
+    pub async fn process_async_commands(&mut self) {
+        while let Some(cmd) = self.async_cmd_queue.pop_front() {
+            self.process_async_command(cmd).await;
+        }
+    }
+
+    async fn process_async_command(&mut self, cmd: SerialCommand) {
+        match cmd {
+            SerialCommand::InitMotor { motor_id } => {
+                self.init();
+                self.init_foc().await;
+                self.state_observer.reset();
+                self.debug_queue.clear();
+            }
+            SerialCommand::SaveConfigToFlash { motor_id } => {
+                //
+            }
+            SerialCommand::LoadConfigFromFlash { motor_id } => {
+                //
+            }
+            _ => {}
+        }
+    }
+
+    // fn clear_command_queue(&mut self) {
+    // }
 }
 
 /// EEPROM

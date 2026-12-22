@@ -56,6 +56,10 @@ pub struct SimpleFOC<'a, ENCODER: EncoderSensor, CURRENT = ()> {
     // pub encoder: MT6701<'a, DMA>,
     pub encoder: ENCODER,
 
+    pub status_leds: crate::hardware::rgb_led::StatusLEDs,
+    // pub status_led_queue: heapless::Deque<crate::hardware::rgb_led::LEDState, 4>,
+    pub status_led_state: Option<crate::hardware::rgb_led::LEDState>,
+
     pub current_sensor: Option<CURRENT>,
     // pub current_sensor_channel_rx: Option<CurrentReadRx>,
     // pub current_sensor_elec_angle_tx: Option<ElecAngleReadTx>,
@@ -72,6 +76,7 @@ pub struct SimpleFOC<'a, ENCODER: EncoderSensor, CURRENT = ()> {
 
     // pub(super) debug: bool,
     pub debug_queue: heapless::Deque<robotarm_protocol::SerialCommand, 8>,
+    pub async_cmd_queue: heapless::Deque<robotarm_protocol::SerialCommand, 8>,
 
     // pub(super) prev_debug_us: u64,
     // // debug_freq_hz: u64,
@@ -393,6 +398,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         motor: BLDCMotor,
         logger: CommsLogger,
         memory: MemoryController,
+        status_leds: crate::hardware::rgb_led::StatusLEDs,
     ) -> Self {
         const VEL_LPF_TF: f32 = 0.05;
         const ANGLE_LPF_TF: f32 = 0.005;
@@ -431,8 +437,12 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
             logger,
             memory,
 
+            status_leds,
+            status_led_state: None,
+
             // debug: false,
             debug_queue: heapless::Deque::new(),
+            async_cmd_queue: heapless::Deque::new(),
             // prev_debug_us: 0,
             // debug_us_interval: 0,
             motion_downsample: 0,

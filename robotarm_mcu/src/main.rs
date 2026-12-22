@@ -2501,9 +2501,72 @@ async fn main(spawner: Spawner) {
     //
 }
 
+// LED test PIO
+#[cfg(feature = "nope")]
+// #[embassy_executor::main]
+async fn main(spawner: Spawner) {
+    let p = embassy_rp::init(Default::default());
+
+    debug!("Starting LED test");
+
+    // 10 cycles/bit @ 8 MHz = 1.25 us/bit (800 kbps).
+    // High times: 0-bit = 2 cycles (250 ns), 1-bit = 5 cycles (625 ns) — centered on SK6812 specs.
+    let prg = embassy_rp::pio::program::pio_asm!(
+        ".side_set 1",
+        ".wrap_target",
+        "bitloop:",
+        "    out x, 1       side 0 [4]", // stalls here with pin LOW when FIFO empty (reset/latch)
+        "    jmp !x do_zero side 1 [1]",
+        "    jmp bitloop    side 1 [2]",
+        "do_zero:",
+        "    nop            side 0 [2]",
+        ".wrap",
+    );
+
+    let embassy_rp::pio::Pio {
+        mut common,
+        mut sm0,
+        ..
+    } = embassy_rp::pio::Pio::new(p.PIO0, Irqs);
+    let out_pin = common.make_pio_pin(p.PIN_22);
+    sm0.set_pin_dirs(embassy_rp::pio::Direction::Out, &[&out_pin]);
+
+    let mut cfg = embassy_rp::pio::Config::default();
+    cfg.use_program(&common.load_program(&prg.program), &[&out_pin]);
+
+    // Divide in kHz so clk_sys_freq() / 1000 fits safely inside U24F8
+    let bit_freq_khz = fixed::types::U24F8::from_num(800u32 * 10);
+    let clk_khz = fixed::types::U24F8::from_num(embassy_rp::clocks::clk_sys_freq() / 1000);
+    cfg.clock_divider = clk_khz / bit_freq_khz;
+
+    cfg.fifo_join = embassy_rp::pio::FifoJoin::TxOnly;
+    cfg.shift_out = embassy_rp::pio::ShiftConfig {
+        auto_fill: true,
+        threshold: 24,
+        direction: embassy_rp::pio::ShiftDirection::Left,
+    };
+
+    sm0.set_config(&cfg);
+    sm0.set_enable(true);
+
+    let pwr_pin = Output::new(p.PIN_23, embassy_rp::gpio::Level::High);
+
+    let (r, g, b) = (128, 0, 0);
+
+    loop {
+        let grb: u32 = ((g as u32) << 24) | ((r as u32) << 16) | ((b as u32) << 8);
+
+        let _ = sm0.tx().try_push(grb);
+
+        Timer::after_millis(1000).await;
+    }
+
+    //
+}
+
 // Current sensor test
-// #[cfg(feature = "nope")]
-#[embassy_executor::main]
+#[cfg(feature = "nope")]
+// #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
 
@@ -2644,8 +2707,8 @@ async fn main(spawner: Spawner) {
 }
 
 /// MARK: Main
-#[cfg(feature = "nope")]
-// #[cortex_m_rt::entry]
+// #[cfg(feature = "nope")]
+#[cortex_m_rt::entry]
 fn main() -> ! {
     let p = embassy_rp::init(Default::default());
 
@@ -2708,7 +2771,7 @@ fn main() -> ! {
 
     let pwm_driver = {
         let supply_voltage = 12.0;
-        let voltage_limit = 1.0;
+        let voltage_limit = 2.0;
 
         let mut c = embassy_rp::pwm::Config::default();
         // let desired_freq_hz = 24_000 * 2;
@@ -2753,15 +2816,30 @@ fn main() -> ! {
         None,
     );
 
+    let status_leds = {
+        // let embassy_rp::pio::Pio {
+        //     mut common, sm0, ..
+        // } = embassy_rp::pio::Pio::new(p.PIO0, Irqs);
+
+        // crate::hardware::rgb_led::StatusLEDs::new(common, sm0, p.DMA_CH3, p.PIN_22, p.PIN_23)
+        crate::hardware::rgb_led::StatusLEDs::new(p.PIO0, p.PIN_22, p.PIN_23)
+    };
+
     let mut foc = crate::simplefoc::foc_types::SimpleFOC::new(
-        encoder, None::<()>, pwm_driver, motor, comms, memory,
+        encoder,
+        None::<()>,
+        pwm_driver,
+        motor,
+        comms,
+        memory,
+        status_leds,
     );
 
     // test config
     {
         foc.id = motor_id;
         foc.set_encoder_direction(simplefoc::types::SensorDirection::CW);
-        foc.set_zero_electric_angle(3.11);
+        foc.set_zero_electric_angle(3.387);
         foc.state_observer.set_rotor_inertia(50. * 1e-7);
         foc.state_observer.set_speed_factor(100.);
         foc.state_observer.set_observer_bandwidth(150.);
@@ -2808,6 +2886,8 @@ fn main() -> ! {
                     crate::comms::rs485::rs485_logger_task(rs485, cmd_tx, log_rx, motor_id)
                         .unwrap(),
                 );
+
+                // spawner.spawn(crate::hardware::rgb_led::leds_task(status_leds).unwrap());
             });
         },
     );

@@ -355,11 +355,18 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         }
 
         let dt_us = t_us.saturating_sub(self.prev_t_us);
-        if dt_us == 0 || dt_us > 20_000 {
+        if dt_us == 0 {
+            debug!("dt_us is zero, returning early");
+            return;
+        } else if dt_us > 20_000 {
             // self.prev_t_us = t_us;
             // return measured_angle;
-            self.disable();
-            panic!()
+            debug!("dt_us is too large, disabling motor");
+            if self.enabled {
+                self.disable();
+            }
+            // panic!()
+            return;
         }
         let dt = dt_us as f32 * 1e-6; // Convert microseconds to seconds
 

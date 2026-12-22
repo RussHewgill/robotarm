@@ -617,13 +617,22 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
                     msg_id,
                     timeout,
                 } => {
+                    let current = if let Some(current_sens) = &self.current_sensor {
+                        let currents = current_sens.prev_foc_currents().unwrap_or_default();
+                        (currents.q, currents.d)
+                    } else {
+                        (0., 0.)
+                    };
+
                     let msg = SerialLogMessage::MotorStatus {
                         motor_id,
                         timestamp: t_us,
                         msg_id,
                         position: self.get_mechanical_angle(),
                         output_position: 0.,
+                        target_position: self.motor.target_shaft_angle,
                         velocity: self.shaft_velocity,
+                        current,
                     };
 
                     self.logger.send_log_msg(msg);

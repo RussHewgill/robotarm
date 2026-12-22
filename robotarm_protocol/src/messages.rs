@@ -128,21 +128,23 @@ pub enum SerialLogMessage {
         motor_id: MotorId,
         msg_id: MsgID,
     },
-    MotorsConfigs {
-        motor_id: MotorId,
-        // configs: heapless::Vec<MotorConfigValue, 16>,
-        // configs: [MotorConfigValue; 16],
-        configs: MotorConfigs,
-        msg_id: MsgID,
-    },
+    // MotorsConfigs {
+    //     motor_id: MotorId,
+    //     // configs: heapless::Vec<MotorConfigValue, 16>,
+    //     // configs: [MotorConfigValue; 16],
+    //     configs: MotorConfigs,
+    //     msg_id: MsgID,
+    // },
     MotorStatus {
         motor_id: MotorId,
         timestamp: u64,
         msg_id: MsgID,
         position: f32,
+        target_position: f32,
         // velocity: Option<f32>,
         output_position: f32,
         velocity: f32,
+        current: (f32, f32),
     },
     ADRCStatus {
         motor_id: MotorId,
@@ -161,6 +163,26 @@ pub enum SerialLogMessage {
         u: f32,
         u0: f32,
     },
+    MotorConfig {
+        motor_id: MotorId,
+        msg_id: MsgID,
+
+        hardware_id: u64,
+
+        direction_cw: bool,
+        pole_pairs: u8,
+        phase_resistance: Option<f32>,
+        motor_kv: Option<f32>,
+
+        zero_electrical_angle: Option<f32>,
+
+        voltage_limit: f32,
+
+        b0: f32,
+        speed_factor: f32,
+        observer_bandwidth: f32,
+        controller_bandwidth: f32,
+    },
     EncoderCalibrationData {
         motor_id: MotorId,
         msg_id: MsgID,
@@ -174,7 +196,7 @@ impl SerialLogMessage {
         match self {
             SerialLogMessage::HandshakeResponse { .. } => MotorId(0),
             SerialLogMessage::PingResponse { motor_id: id, .. } => *id,
-            SerialLogMessage::MotorsConfigs { motor_id: id, .. } => *id,
+            // SerialLogMessage::MotorsConfigs { motor_id: id, .. } => *id,
             SerialLogMessage::MotorStatus { motor_id: id, .. } => *id,
             // SerialLogMessage::MotorDataExtended { id, .. } => *id,
             // SerialLogMessage::DebugData { id, .. } => *id,
@@ -187,6 +209,7 @@ impl SerialLogMessage {
             // SerialLogMessage::LogData { id, .. } => *id,
             SerialLogMessage::EncoderCalibrationData { motor_id: id, .. } => *id,
             // _ => MotorId::UNSET,
+            SerialLogMessage::MotorConfig { motor_id: id, .. } => *id,
         }
     }
 
@@ -194,11 +217,12 @@ impl SerialLogMessage {
         match self {
             SerialLogMessage::HandshakeResponse { msg_id, .. } => *msg_id,
             SerialLogMessage::PingResponse { msg_id, .. } => *msg_id,
-            SerialLogMessage::MotorsConfigs { msg_id, .. } => *msg_id,
+            // SerialLogMessage::MotorsConfigs { msg_id, .. } => *msg_id,
             SerialLogMessage::MotorStatus { msg_id, .. } => *msg_id,
             SerialLogMessage::ADRCStatus { msg_id, .. } => *msg_id,
             SerialLogMessage::ADRCDebugData { msg_id, .. } => *msg_id,
             SerialLogMessage::EncoderCalibrationData { msg_id, .. } => *msg_id,
+            SerialLogMessage::MotorConfig { msg_id, .. } => *msg_id,
         }
     }
 
@@ -206,11 +230,12 @@ impl SerialLogMessage {
         match self {
             SerialLogMessage::HandshakeResponse { msg_id: m, .. } => *m = msg_id,
             SerialLogMessage::PingResponse { msg_id: m, .. } => *m = msg_id,
-            SerialLogMessage::MotorsConfigs { msg_id: m, .. } => *m = msg_id,
+            // SerialLogMessage::MotorsConfigs { msg_id: m, .. } => *m = msg_id,
             SerialLogMessage::MotorStatus { msg_id: m, .. } => *m = msg_id,
             SerialLogMessage::ADRCStatus { msg_id: m, .. } => *m = msg_id,
             SerialLogMessage::ADRCDebugData { msg_id: m, .. } => *m = msg_id,
             SerialLogMessage::EncoderCalibrationData { msg_id: m, .. } => *m = msg_id,
+            SerialLogMessage::MotorConfig { msg_id: m, .. } => *m = msg_id,
         }
     }
 }

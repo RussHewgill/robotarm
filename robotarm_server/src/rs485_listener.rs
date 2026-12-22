@@ -104,10 +104,12 @@ impl Rs485Listener {
                 Ok(settings)
             })?;
 
-        // port.set_read_timeout(Duration::from_millis(10))?;
-        // port.set_write_timeout(Duration::from_millis(10))?;
+        port.set_read_timeout(Duration::from_millis(50))?;
+        port.set_write_timeout(Duration::from_millis(50))?;
 
         // debug!("port read timeout = {:?}", port.get_read_timeout());
+        // debug!("port write timeout = {:?}", port.get_write_timeout());
+
         port.discard_buffers()?;
 
         debug!("Opened serial port: {}", &self.port);

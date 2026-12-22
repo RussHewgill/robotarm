@@ -110,19 +110,25 @@ pub enum SerialCommand {
         timeout: Timeout,
         msg_id: MsgID,
     },
-    Init {
-        motor_id: MotorId,
-    },
-    SaveConfigToFlash {
+    InitMotor {
         motor_id: MotorId,
     },
     SetMotorConfig {
         motor_id: MotorId,
         config: MotorConfigValue,
     },
+    /// For debugging, broadcast used normally
     SetMotorTarget {
         motor_id: MotorId,
+        motion_control: MotionControlType,
         target: f32,
+    },
+    SetMotorEnabled {
+        motor_id: MotorId,
+        enabled: bool,
+    },
+    ResetADRC {
+        motor_id: MotorId,
     },
     RequestSettings {
         motor_id: MotorId,
@@ -150,6 +156,12 @@ pub enum SerialCommand {
         index: usize,
         chunk: [f32; ENCODER_CALIBRATION_CHUNK_SIZE],
     },
+    SaveConfigToFlash {
+        motor_id: MotorId,
+    },
+    LoadConfigFromFlash {
+        motor_id: MotorId,
+    },
 }
 
 impl SerialCommand {
@@ -176,15 +188,18 @@ impl SerialCommand {
             SerialCommand::HandshakeRequest { .. } => MotorId::UNSET,
             SerialCommand::HandshakeAssignment { .. } => MotorId::UNSET,
             SerialCommand::PingRequest { motor_id: id, .. } => *id,
-            SerialCommand::Init { motor_id: id } => *id,
-            SerialCommand::SaveConfigToFlash { motor_id: id } => *id,
+            SerialCommand::InitMotor { motor_id: id } => *id,
             SerialCommand::SetMotorConfig { motor_id: id, .. } => *id,
             SerialCommand::SetMotorTarget { motor_id: id, .. } => *id,
+            SerialCommand::SetMotorEnabled { motor_id: id, .. } => *id,
             SerialCommand::RequestSettings { motor_id: id, .. } => *id,
             SerialCommand::RequestMotorStatus { motor_id: id, .. } => *id,
             SerialCommand::SetADRCParam { motor_id: id, .. } => *id,
             SerialCommand::RequestADRCStatus { motor_id: id, .. } => *id,
             SerialCommand::SetEncoderCalibrationData { motor_id: id, .. } => *id,
+            SerialCommand::LoadConfigFromFlash { motor_id: id } => *id,
+            SerialCommand::SaveConfigToFlash { motor_id: id } => *id,
+            SerialCommand::ResetADRC { motor_id: id } => *id,
             // _ => MotorId::UNSET,
         }
     }
@@ -270,12 +285,15 @@ impl SerialCommand {
             SerialCommand::BroadcastPositions { .. } => 4,
             SerialCommand::HandshakeRequest { .. } => 5,
             SerialCommand::HandshakeAssignment { .. } => 6,
-            SerialCommand::Init { .. } => 7,
+            SerialCommand::InitMotor { .. } => 7,
             SerialCommand::SaveConfigToFlash { .. } => 8,
             SerialCommand::SetMotorConfig { .. } => 9,
             SerialCommand::SetADRCParam { .. } => 10,
             SerialCommand::SetEncoderCalibrationData { .. } => 11,
             SerialCommand::SetMotorTarget { .. } => 12,
+            SerialCommand::SetMotorEnabled { .. } => 13,
+            SerialCommand::LoadConfigFromFlash { .. } => 14,
+            SerialCommand::ResetADRC { .. } => 15,
         }
     }
 }

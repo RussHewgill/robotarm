@@ -10,6 +10,7 @@ use crate::{
     hardware::{
         current_sensor::{self, CurrentSensor},
         encoder_sensor::{EncoderSensor, N_LUT_SAMPLES},
+        rgb_led::LEDState,
     },
     simplefoc::{
         bldc::BLDCMotor,
@@ -54,6 +55,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         // self.pid_current_q.reset();
         // self.pid_current_d.reset();
         // self.state_observer.reset();
+        self.set_status(LEDState::NominalEnabled);
     }
 
     pub fn disable(&mut self) {
@@ -61,6 +63,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         // self.enable_pin.set_low();
         self.set_phase_voltage(0., 0., 0.);
         self.pwm_driver.disable();
+        self.set_status(LEDState::Disabled);
     }
 
     pub fn set_target_torque(&mut self, torque: f32) {
@@ -74,6 +77,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
     }
 
     pub fn set_target_position(&mut self, position: f32) {
+        // debug!("Setting target position: {}", position);
         self.motor.target_shaft_angle = position;
         // self.motor.target_shaft_angle = position * self.sensor_direction.multiplier();
     }
