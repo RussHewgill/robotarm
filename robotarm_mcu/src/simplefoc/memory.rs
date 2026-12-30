@@ -228,7 +228,7 @@ impl MemoryController {
 }
 
 /// blocking
-#[cfg(feature = "nope")]
+// #[cfg(feature = "nope")]
 impl MemoryController {
     pub fn save_id(&mut self, id: MotorId) -> Result<(), M24C64Error> {
         if let Err(e) = self.eeprom.blocking_write(self.address_id, &[id.0]) {

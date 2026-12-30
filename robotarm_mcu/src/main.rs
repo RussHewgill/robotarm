@@ -2203,30 +2203,30 @@ async fn main(spawner: Spawner) {
         // debug!("Read from EEPROM: {:?}", buf);
     }
 
-    // let embassy_rp::pio::Pio {
-    //     mut common,
-    //     sm0,
-    //     irq0,
-    //     ..
-    // } = embassy_rp::pio::Pio::new(p.PIO0, Irqs);
+    let embassy_rp::pio::Pio {
+        mut common,
+        sm0,
+        irq0,
+        ..
+    } = embassy_rp::pio::Pio::new(p.PIO0, Irqs);
 
-    // let mut i2c = hardware::pio_i2c::PioI2c::new(
-    //     &mut common,
-    //     sm0,
-    //     irq0,
-    //     p.PIN_20, // SDA
-    //     p.PIN_19, // SCL
-    //     embassy_rp::dma::Channel::new(p.DMA_CH0, Irqs),
-    //     embassy_rp::dma::Channel::new(p.DMA_CH1, Irqs),
-    //     400_000,
-    // );
+    let mut i2c = hardware::pio_i2c::PioI2c::new(
+        &mut common,
+        sm0,
+        irq0,
+        p.PIN_20, // SDA
+        p.PIN_19, // SCL
+        embassy_rp::dma::Channel::new(p.DMA_CH0, Irqs),
+        embassy_rp::dma::Channel::new(p.DMA_CH1, Irqs),
+        400_000,
+    );
 
-    // let addr = 0x50;
-    // let mut eeprom = hardware::m24c64::M24C64::new(i2c, addr);
+    let addr = 0x50;
+    let mut eeprom = hardware::m24c64::M24C64::new(i2c, addr);
 
-    panic!("Test panic");
+    // panic!("Test panic");
 
-    #[cfg(feature = "nope")]
+    // #[cfg(feature = "nope")]
     {
         let mut memory = crate::simplefoc::memory::MemoryController::new(eeprom);
 
@@ -2626,17 +2626,17 @@ async fn main(spawner: Spawner) {
         }
     }
 
-    Timer::after_millis(1000).await;
+    Timer::after_millis(500).await;
     status_leds.set_colors(&[
         smart_leds::RGB8 { r: 0, g: 64, b: 0 },
         smart_leds::RGB8 { r: 0, g: 64, b: 0 },
     ]);
-    Timer::after_millis(1000).await;
+    Timer::after_millis(500).await;
     status_leds.set_colors(&[
         smart_leds::RGB8 { r: 0, g: 0, b: 64 },
         smart_leds::RGB8 { r: 0, g: 0, b: 64 },
     ]);
-    Timer::after_millis(1000).await;
+    Timer::after_millis(500).await;
 
     loop {
         status_leds.disable();

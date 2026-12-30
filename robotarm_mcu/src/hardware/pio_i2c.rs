@@ -1,5 +1,9 @@
 use defmt::{debug, error, info, warn};
 
+use core::future::Future;
+use core::pin::pin;
+use core::task::Poll;
+
 use embassy_futures::poll_once;
 use embassy_futures::select::{Either, select};
 use embassy_rp::Peri;
@@ -11,8 +15,8 @@ use embassy_rp::pio::{
     ShiftDirection, StateMachine,
 };
 use embassy_rp::pio_programs::clock_divider::calculate_pio_clock_divider;
-use embassy_time::{Duration, Timer, with_timeout};
-use embedded_hal_async::i2c::{ErrorKind, ErrorType, I2c, NoAcknowledgeSource, Operation};
+use embassy_time::{Duration, Instant, Timer, block_for, with_timeout};
+use embedded_hal::i2c::{ErrorKind, ErrorType, NoAcknowledgeSource, Operation};
 
 /// PIO cycles per SCL period, fixed by the delays in the PIO program.
 const CYCLES_PER_BIT: u32 = 16;
@@ -33,12 +37,46 @@ pub enum Error {
     InvalidLength,
 }
 
-impl embedded_hal_async::i2c::Error for Error {
+impl embedded_hal::i2c::Error for Error {
     fn kind(&self) -> ErrorKind {
         match self {
             Error::AddressNack => ErrorKind::NoAcknowledge(NoAcknowledgeSource::Address),
             Error::DataNack => ErrorKind::NoAcknowledge(NoAcknowledgeSource::Data),
             Error::Timeout | Error::InvalidLength => ErrorKind::Other,
+        }
+    }
+}
+
+/// How to pass the time. Transfers are the same code either way, but embassy's
+/// `Timer` panics when polled outside its executor, so blocking calls avoid it.
+#[derive(Clone, Copy)]
+enum Mode {
+    Async,
+    Blocking,
+}
+
+impl Mode {
+    async fn delay(self, duration: Duration) {
+        match self {
+            Mode::Async => Timer::after(duration).await,
+            Mode::Blocking => block_for(duration),
+        }
+    }
+}
+
+/// Busy-poll a future to completion, or return `None` at the time limit.
+///
+/// The PIO and DMA futures check the hardware on every poll, so this does not
+/// depend on wakeups.
+fn block_with_timeout<F: Future>(limit: Duration, future: F) -> Option<F::Output> {
+    let deadline = Instant::now() + limit;
+    let mut future = pin!(future);
+    loop {
+        if let Poll::Ready(output) = poll_once(future.as_mut()) {
+            return Some(output);
+        }
+        if Instant::now() >= deadline {
+            return None;
         }
     }
 }
@@ -279,9 +317,10 @@ impl<PIO: Instance, const SM: usize> Engine<'_, PIO, SM> {
 
     /// The state machine has halted with SCL low after a NACK: find out which
     /// byte was refused, then stop.
-    async fn handle_nak(&mut self) -> Error {
+    async fn handle_nak(&mut self, mode: Mode) -> Error {
         // The interrupt fires just before the halt; allow one SCL period.
-        Timer::after_micros(1 + 1_000_000 / self.frequency_hz as u64).await;
+        let period = Duration::from_micros(1 + 1_000_000 / self.frequency_hz as u64);
+        mode.delay(period).await;
         let error = if self.sm.get_addr() == self.routines.data_nak {
             Error::DataNack
         } else {
@@ -306,7 +345,7 @@ impl<PIO: Instance, const SM: usize> Engine<'_, PIO, SM> {
     ///
     /// Attempts a stop on each of ten clocks. A target can hold SDA low for at
     /// most eight in a row, so at least one attempt gets through.
-    async fn recover(&mut self) {
+    async fn recover(&mut self, mode: Mode) {
         const PULL_LOW: Direction = Direction::Out;
         const RELEASE: Direction = Direction::In;
         const STEP: Duration = Duration::from_micros(5);
@@ -315,16 +354,16 @@ impl<PIO: Instance, const SM: usize> Engine<'_, PIO, SM> {
         self.sm.restart();
         for _ in 0..9 {
             self.sm.set_pin_dirs(PULL_LOW, &[&self.scl]);
-            Timer::after(STEP).await;
+            mode.delay(STEP).await;
             self.sm.set_pin_dirs(PULL_LOW, &[&self.sda]);
-            Timer::after(STEP).await;
+            mode.delay(STEP).await;
             self.sm.set_pin_dirs(RELEASE, &[&self.scl]);
-            Timer::after(STEP).await;
+            mode.delay(STEP).await;
             self.sm.set_pin_dirs(RELEASE, &[&self.sda]);
-            Timer::after(STEP).await;
+            mode.delay(STEP).await;
         }
         self.sm.set_pin_dirs(PULL_LOW, &[&self.scl]);
-        Timer::after(STEP).await;
+        mode.delay(STEP).await;
         self.restart_with_stop().await; // the tenth
     }
 
@@ -349,41 +388,100 @@ fn group_len(ops: &[Operation<'_>]) -> usize {
         .sum()
 }
 
+/// Adjacent operations of the same kind form one transfer on the bus, so the
+/// length limits apply to each such group.
+fn validate(ops: &[Operation<'_>]) -> Result<(), Error> {
+    for group in ops.chunk_by(|a, b| is_read(a) == is_read(b)) {
+        let len = group_len(group);
+        if len >= MAX_TRANSFER || (len == 0 && is_read(&group[0])) {
+            return Err(Error::InvalidLength);
+        }
+    }
+    Ok(())
+}
+
 impl<PIO: Instance, const SM: usize> ErrorType for PioI2c<'_, PIO, SM> {
     type Error = Error;
 }
 
+impl<PIO: Instance, const SM: usize> PioI2c<'_, PIO, SM> {
+    /// Run a validated transaction. If this is dropped before it completes,
+    /// `dirty` stays set and the next transaction recovers the bus.
+    async fn run(
+        &mut self,
+        address: u8,
+        ops: &mut [Operation<'_>],
+        mode: Mode,
+    ) -> Result<(), Error> {
+        let recover = core::mem::replace(&mut self.dirty, true);
+        if recover {
+            self.engine.recover(mode).await;
+            let _ = poll_once(self.nak.wait()); // clear a stale NACK flag
+        }
+        let result = match select(self.nak.wait(), self.engine.transfer(address, ops)).await {
+            Either::First(()) => Err(self.engine.handle_nak(mode).await),
+            Either::Second(()) => Ok(()),
+        };
+        self.dirty = false;
+        result
+    }
+
+    /// Blocking version of `transaction`.
+    pub fn blocking_transaction(
+        &mut self,
+        address: u8,
+        ops: &mut [Operation<'_>],
+    ) -> Result<(), Error> {
+        if ops.is_empty() {
+            return Ok(());
+        }
+        validate(ops)?;
+        let limit = self.engine.time_limit(ops);
+        block_with_timeout(limit, self.run(address, ops, Mode::Blocking))
+            .unwrap_or(Err(Error::Timeout))
+    }
+
+    /// Blocking version of `read`.
+    pub fn blocking_read(&mut self, address: u8, read: &mut [u8]) -> Result<(), Error> {
+        self.blocking_transaction(address, &mut [Operation::Read(read)])
+    }
+
+    /// Blocking version of `write`.
+    pub fn blocking_write(&mut self, address: u8, write: &[u8]) -> Result<(), Error> {
+        self.blocking_transaction(address, &mut [Operation::Write(write)])
+    }
+
+    /// Blocking version of `write_read`.
+    pub fn blocking_write_read(
+        &mut self,
+        address: u8,
+        write: &[u8],
+        read: &mut [u8],
+    ) -> Result<(), Error> {
+        self.blocking_transaction(
+            address,
+            &mut [Operation::Write(write), Operation::Read(read)],
+        )
+    }
+}
+
 /// `read`, `write` and `write_read` are provided by the trait.
-impl<PIO: Instance, const SM: usize> I2c for PioI2c<'_, PIO, SM> {
+impl<PIO: Instance, const SM: usize> embedded_hal_async::i2c::I2c for PioI2c<'_, PIO, SM> {
     async fn transaction(&mut self, address: u8, ops: &mut [Operation<'_>]) -> Result<(), Error> {
         if ops.is_empty() {
             return Ok(());
         }
-        // Adjacent operations of the same kind form one transfer on the bus.
-        for group in ops.chunk_by(|a, b| is_read(a) == is_read(b)) {
-            let len = group_len(group);
-            if len >= MAX_TRANSFER || (len == 0 && is_read(&group[0])) {
-                return Err(Error::InvalidLength);
-            }
-        }
-
+        validate(ops)?;
         let limit = self.engine.time_limit(ops);
-        let recover = self.dirty;
-        self.dirty = true; // stays set if we time out or are cancelled
-        let result = with_timeout(limit, async {
-            if recover {
-                self.engine.recover().await;
-                let _ = poll_once(self.nak.wait()); // clear a stale NACK flag
-            }
-            match select(self.nak.wait(), self.engine.transfer(address, ops)).await {
-                Either::First(()) => Err(self.engine.handle_nak().await),
-                Either::Second(()) => Ok(()),
-            }
-        })
-        .await
-        .map_err(|_| Error::Timeout)?;
+        with_timeout(limit, self.run(address, ops, Mode::Async))
+            .await
+            .unwrap_or(Err(Error::Timeout))
+    }
+}
 
-        self.dirty = false;
-        result
+/// `read`, `write` and `write_read` are provided by the trait.
+impl<PIO: Instance, const SM: usize> embedded_hal::i2c::I2c for PioI2c<'_, PIO, SM> {
+    fn transaction(&mut self, address: u8, ops: &mut [Operation<'_>]) -> Result<(), Error> {
+        self.blocking_transaction(address, ops)
     }
 }
