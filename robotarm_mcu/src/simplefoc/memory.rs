@@ -19,7 +19,7 @@ pub struct MemoryController {
     // eeprom: M24C64<I2C>,
     // eeprom: M24C64<I2c<'static, I2C1, Async>>,
     // eeprom: M24C64<I2c<'static, I2C1, Blocking>>,
-    eeprom: M24C64<crate::hardware::pio_i2c::PioI2c<'static, embassy_rp::peripherals::PIO0, 0>>,
+    eeprom: M24C64<crate::hardware::pio_i2c::PioI2c<'static, embassy_rp::peripherals::PIO1, 0>>,
     address_id: usize,
     address_a: usize,
     address_b: usize,
@@ -29,7 +29,7 @@ pub struct MemoryController {
 impl MemoryController {
     // pub fn new(eeprom: M24C64<I2c<'static, I2C1, Blocking>>) -> Self
     pub fn new(
-        eeprom: M24C64<crate::hardware::pio_i2c::PioI2c<'static, embassy_rp::peripherals::PIO0, 0>>,
+        eeprom: M24C64<crate::hardware::pio_i2c::PioI2c<'static, embassy_rp::peripherals::PIO1, 0>>,
     ) -> Self {
         Self {
             eeprom,

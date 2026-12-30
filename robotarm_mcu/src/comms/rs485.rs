@@ -65,7 +65,7 @@ impl Rs485Comms {
                         &mut self.send_buf,
                     ) {
                         Some(len) => {
-                            if let Err(e) = self.rs485.send(&self.send_buf[..len]).await {
+                            if let Err(e) = self.rs485.send(&self.send_buf[..len]) {
                                 error!("Failed to send log message: {:?}", e);
                             } else {
                                 // debug!(

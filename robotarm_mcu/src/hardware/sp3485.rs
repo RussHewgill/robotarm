@@ -6,8 +6,10 @@ use embedded_io_async::{Read, Write};
 pub struct Sp3485 {
     buf: [u8; 512],
     // serial_rx: embassy_rp::uart::BufferedUartRx,
-    serial_rx: embassy_rp::uart::UartRx<'static, embassy_rp::uart::Async>,
-    serial_tx: embassy_rp::uart::UartTx<'static, embassy_rp::uart::Async>,
+    // serial_rx: embassy_rp::uart::UartRx<'static, embassy_rp::uart::Async>,
+    // serial_tx: embassy_rp::uart::UartTx<'static, embassy_rp::uart::Async>,
+    serial_rx: embassy_rp::uart::UartRx<'static, embassy_rp::uart::Blocking>,
+    serial_tx: embassy_rp::uart::UartTx<'static, embassy_rp::uart::Blocking>,
     rede_pin: embassy_rp::gpio::Output<'static>,
 }
 
@@ -21,8 +23,10 @@ impl Sp3485 {
     pub fn new(
         // serial: embassy_rp::uart::BufferedUart,
         // serial_rx: embassy_rp::uart::BufferedUartRx,
-        serial_rx: embassy_rp::uart::UartRx<'static, embassy_rp::uart::Async>,
-        serial_tx: embassy_rp::uart::UartTx<'static, embassy_rp::uart::Async>,
+        // serial_rx: embassy_rp::uart::UartRx<'static, embassy_rp::uart::Async>,
+        // serial_tx: embassy_rp::uart::UartTx<'static, embassy_rp::uart::Async>,
+        serial_rx: embassy_rp::uart::UartRx<'static, embassy_rp::uart::Blocking>,
+        serial_tx: embassy_rp::uart::UartTx<'static, embassy_rp::uart::Blocking>,
         mut rede_pin: embassy_rp::gpio::Output<'static>,
     ) -> Self {
         rede_pin.set_low();
@@ -35,7 +39,7 @@ impl Sp3485 {
         }
     }
 
-    pub async fn send(&mut self, data: &[u8]) -> Result<(), Sp3485Error> {
+    pub fn send(&mut self, data: &[u8]) -> Result<(), Sp3485Error> {
         // Set RE/DE high to enable transmission
         self.rede_pin.set_high();
         self.serial_tx
@@ -63,8 +67,8 @@ impl Sp3485 {
     pub async fn receive<'a>(&mut self) -> Result<u8, Sp3485Error> {
         let mut byte = [0u8; 1];
         self.serial_rx
-            .read(&mut byte)
-            .await
+            .blocking_read(&mut byte)
+            // .await
             .map_err(|_| Sp3485Error::UartError)?;
         Ok(byte[0])
     }

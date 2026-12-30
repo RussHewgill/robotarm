@@ -98,6 +98,7 @@ bind_interrupts!(struct Irqs {
     UART0_IRQ => embassy_rp::uart::InterruptHandler<rpp::UART0>;
     UART1_IRQ => embassy_rp::uart::InterruptHandler<rpp::UART1>;
     PIO0_IRQ_0 => embassy_rp::pio::InterruptHandler<rpp::PIO0>;
+    PIO1_IRQ_0 => embassy_rp::pio::InterruptHandler<rpp::PIO1>;
 });
 
 // RS485 tests
@@ -194,6 +195,7 @@ async fn main(spawner: Spawner) {
 async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
 
+    // #[cfg(feature = "nope")]
     let mut encoder = {
         // #[cfg(feature = "nope")]
         let spi_bus = {
@@ -235,7 +237,7 @@ async fn main(spawner: Spawner) {
             spi_bus
         };
 
-        let cs = embassy_rp::gpio::Output::new(p.PIN_1, embassy_rp::gpio::Level::High);
+        let cs = embassy_rp::gpio::Output::new(p.PIN_9, embassy_rp::gpio::Level::High);
 
         let spi_cfg = embassy_rp::spi::Config::default();
 
@@ -257,15 +259,32 @@ async fn main(spawner: Spawner) {
     let mut n = 0;
     let mut angle_prev = 0;
 
+    // #[cfg(feature = "nope")]
     loop {
-        let Ok(angle) = encoder.read_raw_angle() else {
-            continue;
-        };
-
-        debug!("angle: {}", angle);
+        // let Ok(angle) = encoder.read_raw_angle() else {
+        //     continue;
+        // };
+        let ts_us = Instant::now().as_micros();
+        if let Err(e) = encoder.update(ts_us) {
+            debug!("Failed to update encoder: {}", e);
+        } else {
+            let angle = encoder.get_angle();
+            debug!("angle: {}", angle);
+        }
 
         Timer::after(embassy_time::Duration::from_millis(100)).await;
     }
+
+    // let miso = p.PIN_8;
+    // let mosi = p.PIN_11;
+    // let sck = p.PIN_10;
+
+    // let mut miso = Output::new(miso, embassy_rp::gpio::Level::Low);
+    // let mut mosi = Output::new(mosi, embassy_rp::gpio::Level::Low);
+    // let mut sck = Output::new(sck, embassy_rp::gpio::Level::Low);
+    // // let mut cs = Output::new(p.PIN_5, embassy_rp::gpio::Level::Low);
+
+    // let mut cs = Output::new(p.PIN_9, embassy_rp::gpio::Level::Low);
 
     #[cfg(feature = "nope")]
     loop {
@@ -1366,8 +1385,8 @@ async fn main(spawner: Spawner) {
 }
 
 // Current sensor test
-// #[cfg(feature = "nope")]
-#[embassy_executor::main]
+#[cfg(feature = "nope")]
+// #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
 
@@ -1375,6 +1394,7 @@ async fn main(spawner: Spawner) {
 
     let voltage_limit = 2.0;
 
+    // #[cfg(feature = "nope")]
     let mut pwm_driver = {
         let supply_voltage = 12.0;
 
@@ -1390,16 +1410,18 @@ async fn main(spawner: Spawner) {
         c.divider = div.into();
         c.phase_correct = true;
 
-        let pwm0 = embassy_rp::pwm::Pwm::new_output_b(p.PWM_SLICE4, p.PIN_9, c.clone());
-        let pwm1 = embassy_rp::pwm::Pwm::new_output_a(p.PWM_SLICE5, p.PIN_10, c.clone());
-        let pwm2 = embassy_rp::pwm::Pwm::new_output_a(p.PWM_SLICE6, p.PIN_12, c.clone());
+        let pwm0 = embassy_rp::pwm::Pwm::new_output_a(p.PWM_SLICE0, p.PIN_0, c.clone());
+        // let pwm1 = embassy_rp::pwm::Pwm::new_output_a(p.PWM_SLICE1, p.PIN_2, c.clone());
+        // let pwm2 = embassy_rp::pwm::Pwm::new_output_b(p.PWM_SLICE1, p.PIN_3, c.clone());
+        let pwm12 = embassy_rp::pwm::Pwm::new_output_ab(p.PWM_SLICE1, p.PIN_2, p.PIN_3, c.clone());
 
-        let enable_pin = embassy_rp::gpio::Output::new(p.PIN_11, embassy_rp::gpio::Level::Low);
+        let enable_pin = embassy_rp::gpio::Output::new(p.PIN_1, embassy_rp::gpio::Level::Low);
         let driver: simplefoc::pwm_driver::PWMDriver<'static> =
             crate::simplefoc::pwm_driver::PWMDriver::new(
                 pwm0,
-                pwm1,
-                pwm2,
+                // pwm1,
+                // pwm2,
+                pwm12,
                 enable_pin,
                 c.clone(),
                 voltage_limit,
@@ -1413,8 +1435,8 @@ async fn main(spawner: Spawner) {
     let mut ina240 = {
         let spi_bus = {
             let miso = p.PIN_4;
-            let mosi = p.PIN_3;
-            let sck = p.PIN_2;
+            let mosi = p.PIN_7;
+            let sck = p.PIN_6;
 
             let spi = embassy_rp::spi::Spi::new_blocking(
                 p.SPI0,
@@ -1431,7 +1453,7 @@ async fn main(spawner: Spawner) {
             spi_bus
         };
 
-        let mut cs = embassy_rp::gpio::Output::new(p.PIN_17, embassy_rp::gpio::Level::High);
+        let mut cs = embassy_rp::gpio::Output::new(p.PIN_5, embassy_rp::gpio::Level::High);
 
         let spi_cfg = embassy_rp::spi::Config::default();
 
@@ -1446,11 +1468,11 @@ async fn main(spawner: Spawner) {
     // let mut pin0 = embassy_rp::gpio::Output::new(p.PIN_1, embassy_rp::gpio::Level::High);
     // let mut pin1 = embassy_rp::gpio::Output::new(p.PIN_16, embassy_rp::gpio::Level::High);
 
-    #[cfg(feature = "nope")]
+    // #[cfg(feature = "nope")]
     {
         pwm_driver.enable();
 
-        let x = 2.0;
+        let x = 0.5;
 
         pwm_driver.set_duty_cycles_f32(0., 0., 0.);
         Timer::after_millis(1).await;
@@ -1483,9 +1505,9 @@ async fn main(spawner: Spawner) {
         pwm_driver.disable();
     }
 
-    pwm_driver.enable();
-    pwm_driver.set_duty_cycles_f32(0., 0., 0.);
-    ina240.find_offset();
+    // pwm_driver.enable();
+    // pwm_driver.set_duty_cycles_f32(0., 0., 0.);
+    // ina240.find_offset();
 
     // crate::simplefoc::algorithms::current_control::align_current_sensor(
     //     &mut pwm_driver,
@@ -1495,21 +1517,24 @@ async fn main(spawner: Spawner) {
     // )
     // .await;
 
-    pwm_driver.disable();
+    // pwm_driver.disable();
 
-    // #[cfg(feature = "nope")]
-    // loop {
-    //     ina240.read_currents();
+    #[cfg(feature = "nope")]
+    loop {
+        let (current0, current1) = ina240.read_currents();
 
-    //     Timer::after_millis(1000).await;
-    // }
+        debug!("Current0: {}", current0);
+        debug!("Current1: {}", current1);
+
+        Timer::after_millis(100).await;
+    }
 
     //
 }
 
 /// MARK: Main
-#[cfg(feature = "nope")]
-// #[cortex_m_rt::entry]
+// #[cfg(feature = "nope")]
+#[cortex_m_rt::entry]
 fn main() -> ! {
     let p = embassy_rp::init(Default::default());
 
@@ -1536,12 +1561,28 @@ fn main() -> ! {
     let memory = {
         let sda = p.PIN_19;
         let scl = p.PIN_20;
-        let mut config = embassy_rp::i2c::Config::default();
-        config.frequency = 400_000;
+        // let mut config = embassy_rp::i2c::Config::default();
+        // config.frequency = 400_000;
         // let mut i2c = embassy_rp::i2c::I2c::new_async(p.I2C1, scl, sda, Irqs, config);
         // let mut i2c = embassy_rp::i2c::I2c::new_blocking(p.I2C1, scl, sda, config);
 
-        let mut i2c = unimplemented!();
+        let embassy_rp::pio::Pio {
+            mut common,
+            sm0,
+            irq0,
+            ..
+        } = embassy_rp::pio::Pio::new(p.PIO1, Irqs);
+
+        let mut i2c = hardware::pio_i2c::PioI2c::new(
+            &mut common,
+            sm0,
+            irq0,
+            sda,
+            scl,
+            embassy_rp::dma::Channel::new(p.DMA_CH2, Irqs),
+            embassy_rp::dma::Channel::new(p.DMA_CH3, Irqs),
+            400_000,
+        );
 
         let addr = 0x50;
         let mut memory = crate::simplefoc::memory::MemoryController::new(
@@ -1631,15 +1672,17 @@ fn main() -> ! {
         c.phase_correct = true;
 
         let pwm0 = embassy_rp::pwm::Pwm::new_output_a(p.PWM_SLICE0, p.PIN_0, c.clone());
-        let pwm1 = embassy_rp::pwm::Pwm::new_output_a(p.PWM_SLICE1, p.PIN_2, c.clone());
-        let pwm2 = embassy_rp::pwm::Pwm::new_output_b(p.PWM_SLICE1, p.PIN_3, c.clone());
+        // let pwm1 = embassy_rp::pwm::Pwm::new_output_a(p.PWM_SLICE1, p.PIN_2, c.clone());
+        // let pwm2 = embassy_rp::pwm::Pwm::new_output_b(p.PWM_SLICE1, p.PIN_3, c.clone());
+        let pwm12 = embassy_rp::pwm::Pwm::new_output_ab(p.PWM_SLICE1, p.PIN_2, p.PIN_3, c.clone());
 
         let enable_pin = embassy_rp::gpio::Output::new(p.PIN_1, embassy_rp::gpio::Level::Low);
         let driver: simplefoc::pwm_driver::PWMDriver<'static> =
             crate::simplefoc::pwm_driver::PWMDriver::new(
                 pwm0,
-                pwm1,
-                pwm2,
+                // pwm1,
+                // pwm2,
+                pwm12,
                 enable_pin,
                 c.clone(),
                 voltage_limit,
@@ -1647,6 +1690,19 @@ fn main() -> ! {
             );
 
         driver
+    };
+
+    let current_sensor = {
+        let mut cs = embassy_rp::gpio::Output::new(p.PIN_5, embassy_rp::gpio::Level::High);
+
+        let spi_cfg = embassy_rp::spi::Config::default();
+
+        let mut spi_dev = embassy_embedded_hal::shared_bus::blocking::spi::SpiDeviceWithConfig::new(
+            spi_bus0, cs, spi_cfg,
+        );
+
+        let mut ina240 = crate::hardware::ina240::INA240::new(spi_dev);
+        ina240
     };
 
     let comms = comms::logger::CommsLogger::new();
@@ -1667,7 +1723,7 @@ fn main() -> ! {
         // } = embassy_rp::pio::Pio::new(p.PIO0, Irqs);
 
         // crate::hardware::rgb_led::StatusLEDs::new(common, sm0, p.DMA_CH3, p.PIN_22, p.PIN_23)
-        crate::hardware::rgb_led::StatusLEDs::new(p.PIO0, p.PIN_16, 2)
+        crate::hardware::rgb_led::StatusLEDs::new(p.PIO0, p.PIN_16)
     };
 
     let mut foc = crate::simplefoc::foc_types::SimpleFOC::new(
@@ -1685,8 +1741,8 @@ fn main() -> ! {
         foc.id = motor_id;
         foc.set_motion_control(robotarm_protocol::MotionControlType::Angle);
         foc.set_torque_control(robotarm_protocol::TorqueControlType::EstimatedCurrent);
-        foc.set_encoder_direction(simplefoc::types::SensorDirection::CW);
-        foc.set_zero_electric_angle(3.387);
+        // foc.set_encoder_direction(simplefoc::types::SensorDirection::CW);
+        // foc.set_zero_electric_angle(3.387);
         foc.state_observer.set_rotor_inertia(50. * 1e-7);
         foc.state_observer.set_speed_factor(500.);
         foc.state_observer.set_observer_bandwidth(60.);
@@ -1702,9 +1758,9 @@ fn main() -> ! {
             let executor1 = init::EXECUTOR1.init(embassy_executor::Executor::new());
             executor1.run(|spawner| {
                 let rs485 = {
-                    let pin_tx = p.PIN_0;
-                    let pin_rx = p.PIN_5;
-                    let pin_de = p.PIN_28;
+                    let pin_tx = p.PIN_24;
+                    let pin_rx = p.PIN_25;
+                    let pin_de = p.PIN_23;
 
                     let mut config = embassy_rp::uart::Config::default();
                     // config.baudrate = 9600;
@@ -1716,10 +1772,15 @@ fn main() -> ! {
                     let mut pin_de =
                         embassy_rp::gpio::Output::new(pin_de, embassy_rp::gpio::Level::Low);
 
-                    let mut uart_tx =
-                        embassy_rp::uart::UartTx::new(p.UART0, pin_tx, p.DMA_CH0, Irqs, config);
-                    let mut uart_rx =
-                        embassy_rp::uart::UartRx::new(p.UART1, pin_rx, Irqs, p.DMA_CH1, config);
+                    // let mut uart_tx =
+                    //     embassy_rp::uart::UartTx::new(p.UART0, pin_tx, p.DMA_CH0, Irqs, config);
+                    // let mut uart_rx =
+                    //     embassy_rp::uart::UartRx::new(p.UART1, pin_rx, Irqs, p.DMA_CH1, config);
+
+                    let mut uart =
+                        embassy_rp::uart::Uart::new_blocking(p.UART1, pin_tx, pin_rx, config);
+
+                    let (uart_tx, uart_rx) = uart.split();
 
                     let mut rs485 = crate::hardware::sp3485::Sp3485::new(uart_rx, uart_tx, pin_de);
 
