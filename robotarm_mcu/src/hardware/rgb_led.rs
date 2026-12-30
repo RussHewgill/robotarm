@@ -86,7 +86,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
     }
 }
 
-const NUM_LEDS: usize = 2;
+pub const NUM_LEDS: usize = 2;
 
 #[derive(defmt::Format, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LEDState {

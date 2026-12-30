@@ -18,7 +18,8 @@ pub const EEPROM_DATA_LEN: usize = 32 * 10; // 320
 pub struct MemoryController {
     // eeprom: M24C64<I2C>,
     // eeprom: M24C64<I2c<'static, I2C1, Async>>,
-    eeprom: M24C64<I2c<'static, I2C1, Blocking>>,
+    // eeprom: M24C64<I2c<'static, I2C1, Blocking>>,
+    eeprom: M24C64<crate::hardware::pio_i2c::PioI2c<'static, embassy_rp::peripherals::PIO0, 0>>,
     address_id: usize,
     address_a: usize,
     address_b: usize,
@@ -26,7 +27,10 @@ pub struct MemoryController {
 }
 
 impl MemoryController {
-    pub fn new(eeprom: M24C64<I2c<'static, I2C1, Blocking>>) -> Self {
+    // pub fn new(eeprom: M24C64<I2c<'static, I2C1, Blocking>>) -> Self
+    pub fn new(
+        eeprom: M24C64<crate::hardware::pio_i2c::PioI2c<'static, embassy_rp::peripherals::PIO0, 0>>,
+    ) -> Self {
         Self {
             eeprom,
             address_id: 0x000,
@@ -224,6 +228,7 @@ impl MemoryController {
 }
 
 /// blocking
+#[cfg(feature = "nope")]
 impl MemoryController {
     pub fn save_id(&mut self, id: MotorId) -> Result<(), M24C64Error> {
         if let Err(e) = self.eeprom.blocking_write(self.address_id, &[id.0]) {

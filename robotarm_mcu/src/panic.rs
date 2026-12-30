@@ -1,7 +1,10 @@
 use defmt::{debug, error, info, warn};
 
 use cortex_m::peripheral::DWT;
-use embassy_rp::gpio::{Level, Output};
+use embassy_rp::{
+    gpio::{Level, Output},
+    pac,
+};
 use smart_leds::RGB8;
 
 use core::{
@@ -9,6 +12,11 @@ use core::{
     ptr::write_volatile,
     sync::atomic::{AtomicBool, Ordering},
 };
+
+const SYSTICK_MASK: u32 = 0x00ff_ffff;
+const PIN: u32 = 16;
+
+use crate::hardware::rgb_led::NUM_LEDS;
 
 pub fn hard_fault() -> ! {
     // If `UsageFault` is enabled, we disable that first, since otherwise `udf` will cause that
@@ -48,6 +56,7 @@ fn panic(info: &PanicInfo) -> ! {
     // hard_fault();
     // loop {}
     loop {
+        core::sync::atomic::compiler_fence(Ordering::SeqCst);
         cortex_m::asm::nop();
     }
 }
@@ -74,147 +83,104 @@ fn send_grb(grb: u32, t0h: u32, t1h: u32, t_bit: u32) {
     }
 }
 
-pub fn ws2812_panic_red() {
-    // Prevent interrupts from stretching WS2812 bit timings.
-    cortex_m::interrupt::disable();
-
-    // Enable Cortex-M33 DWT cycle counter (1 tick = 1 clk_sys cycle).
-    let mut cp = unsafe { cortex_m::Peripherals::steal() };
-    cp.DCB.enable_trace();
-    cp.DWT.enable_cycle_counter();
-
-    let freq = match embassy_rp::clocks::clk_sys_freq() {
-        0 => 150_000_000,
-        f => f,
-    };
-
-    // let pin = 25;
-    // let pin_pwr = 23;
-    use embassy_rp::pac;
-
-    let pwr = Output::new(
-        unsafe { embassy_rp::peripherals::PIN_23::steal() },
-        Level::High,
-    );
-    let mut data = Output::new(
-        unsafe { embassy_rp::peripherals::PIN_22::steal() },
-        Level::Low,
-    );
-
-    wait_cycles(freq / 100);
-
-    let ns_to_cycles = |ns: u64| -> u32 { ((freq as u64 * ns) / 1_000_000_000) as u32 };
-    let t_bit = ns_to_cycles(1250);
-    let t0h = ns_to_cycles(250);
-    let t1h = ns_to_cycles(750);
-    let t_reset = ns_to_cycles(300_000);
-
-    // Choose panic color (R, G, B) — kept at moderate brightness.
-    let (r, g, b): (u8, u8, u8) = (64, 0, 0);
-    // WS2812 expects 24-bit GRB, MSB first.
-    let grb: u32 = ((g as u32) << 16) | ((r as u32) << 8) | (b as u32);
-
-    // loop {
-    //     for j in 0..(256 * 5) {
-    //         const NUM_LEDS: u16 = 1;
-    //         let i = 0;
-    //         let color = wheel((((i * 256) as u16 / NUM_LEDS as u16 + j as u16) & 255) as u8);
-    //         let (r, g, b) = (color.r, color.g, color.b);
-    //         let grb: u32 = ((g as u32) << 16) | ((r as u32) << 8) | (b as u32);
-
-    //         send_grb(grb, t0h, t1h, t_bit);
-
-    //         cortex_m::asm::delay(ns_to_cycles(1_000_000));
-    //         //
-    //     }
-    // }
-
-    send_grb(grb, t0h, t1h, t_bit);
-    wait_cycles(t_reset);
-    send_grb(grb, t0h, t1h, t_bit);
-    wait_cycles(t_reset);
-
-    loop {
-        cortex_m::asm::nop();
-    }
-
-    //
+/// Durations in clk_sys cycles.
+struct Timing {
+    t0h: u32,
+    t1h: u32,
+    bit: u32,
+    reset: u32,
 }
 
-/// Input a value 0 to 255 to get a color value
-/// The colours are a transition r - g - b - back to r.
-fn wheel(mut wheel_pos: u8) -> RGB8 {
-    wheel_pos = 255 - wheel_pos;
-    if wheel_pos < 85 {
-        return (255 - wheel_pos * 3, 0, wheel_pos * 3).into();
+/// Runs from RAM so flash (XIP) cache misses can't stretch a pulse.
+#[inline(never)]
+#[unsafe(link_section = ".data.ram_func")]
+fn send(pixels: &[u32; NUM_LEDS], t: &Timing) {
+    let mask = 1u32 << PIN;
+    let set = pac::SIO.gpio_out(0).value_set();
+    let clr = pac::SIO.gpio_out(0).value_clr();
+
+    // The panic may have interrupted a frame: reset the chain first.
+    wait_until(now(), t.reset);
+
+    for &pixel in pixels {
+        let mut bits = pixel;
+        for _ in 0..24 {
+            let high = if bits & 0x8000_0000 != 0 {
+                t.t1h
+            } else {
+                t.t0h
+            };
+            bits <<= 1;
+
+            let start = now();
+            set.write_value(mask);
+            wait_until(start, high);
+            clr.write_value(mask);
+            wait_until(start, t.bit);
+        }
     }
-    if wheel_pos < 170 {
-        wheel_pos -= 85;
-        return (0, wheel_pos * 3, 255 - wheel_pos * 3).into();
-    }
-    wheel_pos -= 170;
-    (wheel_pos * 3, 255 - wheel_pos * 3, 0).into()
+
+    // Latch.
+    wait_until(now(), t.reset);
 }
 
-#[cfg(feature = "nope")]
-pub fn ws2812_panic_red() {
-    let freq = match embassy_rp::clocks::clk_sys_freq() {
-        0 => 150_000_000,
-        f => f,
+#[inline(always)]
+fn now() -> u32 {
+    // SAFETY: read-only access to a register with no read side effects here.
+    unsafe { (*cortex_m::peripheral::SYST::PTR).cvr.read() }
+}
+
+/// Spin until `cycles` clk_sys cycles after `start` (SysTick counts down).
+#[inline(always)]
+fn wait_until(start: u32, cycles: u32) {
+    while start.wrapping_sub(now()) & SYSTICK_MASK < cycles {}
+}
+
+// #[cfg(feature = "nope")]
+fn ws2812_panic_red() {
+    let sys_hz = embassy_rp::clocks::clk_sys_freq();
+
+    const T0H_NS: u32 = 300;
+    const T1H_NS: u32 = 600;
+    const T_BIT_NS: u32 = 1200;
+    /// Low time that latches the data (datasheet minimum is 80 us).
+    const T_RESET_NS: u32 = 100_000;
+
+    // Rounded to the nearest clk_sys cycle.
+    let cycles = |ns: u32| ((sys_hz as u64 * ns as u64 + 500_000_000) / 1_000_000_000) as u32;
+    let timing = Timing {
+        t0h: cycles(T0H_NS),
+        t1h: cycles(T1H_NS),
+        bit: cycles(T_BIT_NS),
+        reset: cycles(T_RESET_NS),
     };
 
-    let pin = 25;
-    let pin_pwr = 23;
-    use embassy_rp::pac;
+    // Free-running 24-bit down counter at clk_sys. SysTick may already be in
+    // use by the application, but nothing else will run after a panic.
+    // SAFETY: interrupts are off and we never return.
+    let mut syst = unsafe { cortex_m::Peripherals::steal() }.SYST;
+    syst.disable_counter();
+    syst.disable_interrupt();
+    syst.set_clock_source(cortex_m::peripheral::syst::SystClkSource::Core);
+    syst.set_reload(SYSTICK_MASK);
+    syst.clear_current();
+    syst.enable_counter();
 
-    let init_sio_output = |pin: usize| {
-        // 1. Force GPIO to SIO mode (FUNCSEL = SIO)
-        pac::IO_BANK0.gpio(pin).ctrl().write(|w| {
-            w.set_funcsel(pac::io::vals::Gpio0ctrlFuncsel::SIOB_PROC_0 as u8);
-        });
-
-        // 2. Clear pad isolation (ISO) and Output Disable (OD)
-        pac::PADS_BANK0.gpio(pin).modify(|w| {
-            w.set_iso(false);
-            w.set_od(false);
-        });
-
-        // 3. Enable output driver in SIO
-        let bank = pin / 32;
-        let mask = 1u32 << (pin % 32);
-        pac::SIO.gpio_oe(bank).value_set().write_value(mask);
-    };
-
-    init_sio_output(pin_pwr);
-    let pwr_bank = pin_pwr / 32;
-    let pwr_mask = 1u32 << (pin_pwr % 32);
-    pac::SIO
-        .gpio_out(pwr_bank)
-        .value_set()
-        .write_value(pwr_mask);
-
-    let power_up_delay = ((5_000_000u64 * freq as u64) / 3_000_000_000) as u32;
-    cortex_m::asm::delay(power_up_delay);
-
-    // set pin to SIO
-    pac::IO_BANK0.gpio(pin).ctrl().write(|w| {
-        w.set_funcsel(pac::io::vals::Gpio0ctrlFuncsel::SIOB_PROC_0 as u8);
+    // Take the pin over from whatever was using it (SIO, PIO, ...), driving low.
+    let mask = 1u32 << PIN;
+    pac::SIO.gpio_out(0).value_clr().write_value(mask);
+    pac::SIO.gpio_oe(0).value_set().write_value(mask);
+    pac::PADS_BANK0.gpio(PIN as usize).modify(|w| {
+        w.set_od(false); // output driver enabled
+        w.set_iso(false); // RP2350 pads are isolated out of reset
+    });
+    pac::IO_BANK0.gpio(PIN as usize).ctrl().write(|w| {
+        w.set_funcsel(pac::io::vals::Gpio0ctrlFuncsel::SIOB_PROC_0 as _);
     });
 
-    pac::PADS_BANK0.gpio(pin).modify(|w| {
-        w.set_iso(false); // clear pad isolation
-        w.set_od(false); // clear output disable
-    });
+    let (r, g, b) = (64, 0, 0);
 
-    assert!(pin < 32);
-
-    let pin_mask = 1u32 << pin;
-
-    // set pin as output in SIO
-    pac::SIO.gpio_oe(pin).value_set().write(|w| pin_mask);
-
-    // let out_set_ptr = pac::SIO.gpio_oe(pin).as_ptr();
-    // let out_clr_ptr = out_clr.as_ptr();
-
-    //
+    // The LEDs take GRB, most significant bit first; left-align the 24 bits.
+    let grb = u32::from_be_bytes([g, r, b, 0]);
+    send(&[grb; NUM_LEDS], &timing);
 }

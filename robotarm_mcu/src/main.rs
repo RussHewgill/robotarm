@@ -2159,8 +2159,8 @@ async fn main(spawner: Spawner) {
 }
 
 // EEPROM test
-#[cfg(feature = "nope")]
-// #[embassy_executor::main]
+// #[cfg(feature = "nope")]
+#[embassy_executor::main]
 async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
 
@@ -2177,62 +2177,91 @@ async fn main(spawner: Spawner) {
         // debug!("Chip UID: {:x}", uid);
     }
 
-    const VERSION: u32 = 1;
-    const MAGIC_BYTES: [u8; 4] = [0xd2, 0xc9, 0x99, 0xb3];
+    #[cfg(feature = "nope")]
+    {
+        const VERSION: u32 = 1;
+        const MAGIC_BYTES: [u8; 4] = [0xd2, 0xc9, 0x99, 0xb3];
 
-    let sda = p.PIN_6;
-    let scl = p.PIN_7;
-    let mut config = embassy_rp::i2c::Config::default();
-    config.frequency = 400_000;
-    // config.frequency = 1_000_000;
-    // let mut i2c = embassy_rp::i2c::I2c::new_async(p.I2C1, scl, sda, Irqs, config);
-    let mut i2c = embassy_rp::i2c::I2c::new_blocking(p.I2C1, scl, sda, config);
+        let sda = p.PIN_6;
+        let scl = p.PIN_7;
+        let mut config = embassy_rp::i2c::Config::default();
+        config.frequency = 400_000;
+        // config.frequency = 1_000_000;
+        // let mut i2c = embassy_rp::i2c::I2c::new_async(p.I2C1, scl, sda, Irqs, config);
+        let mut i2c = embassy_rp::i2c::I2c::new_blocking(p.I2C1, scl, sda, config);
 
-    let addr = 0x50;
+        let addr = 0x50;
 
-    let mut eeprom = hardware::m24c64::M24C64::new(i2c, addr);
+        let mut eeprom = hardware::m24c64::M24C64::new(i2c, addr);
 
-    // eeprom.blocking_write(0x0, &[1, 2, 3, 4]).unwrap();
-    // debug!("Wrote to EEPROM");
+        // eeprom.blocking_write(0x0, &[1, 2, 3, 4]).unwrap();
+        // debug!("Wrote to EEPROM");
 
-    // let mut buf = [0u8; 4];
-    // eeprom.blocking_read(0x0, &mut buf).unwrap();
+        // let mut buf = [0u8; 4];
+        // eeprom.blocking_read(0x0, &mut buf).unwrap();
 
-    // debug!("Read from EEPROM: {:?}", buf);
+        // debug!("Read from EEPROM: {:?}", buf);
+    }
 
-    let mut memory = crate::simplefoc::memory::MemoryController::new(eeprom);
+    // let embassy_rp::pio::Pio {
+    //     mut common,
+    //     sm0,
+    //     irq0,
+    //     ..
+    // } = embassy_rp::pio::Pio::new(p.PIO0, Irqs);
 
-    let motor_id = robotarm_protocol::MotorId(0);
+    // let mut i2c = hardware::pio_i2c::PioI2c::new(
+    //     &mut common,
+    //     sm0,
+    //     irq0,
+    //     p.PIN_20, // SDA
+    //     p.PIN_19, // SCL
+    //     embassy_rp::dma::Channel::new(p.DMA_CH0, Irqs),
+    //     embassy_rp::dma::Channel::new(p.DMA_CH1, Irqs),
+    //     400_000,
+    // );
 
-    // #[cfg(feature = "nope")]
-    let mut config = robotarm_protocol::saved_config::SavedConfig {
-        motor_id,
+    // let addr = 0x50;
+    // let mut eeprom = hardware::m24c64::M24C64::new(i2c, addr);
 
-        motor_direction_cw: None,
-        motor_pole_pairs: Some(11),
-        motor_phase_resistance: Some(2.8),
-        motor_kv: Some(100.),
-        motor_zero_electrical_angle: None,
-        motor_voltage_limit: 4.0,
+    panic!("Test panic");
 
-        encoder_calibration: None,
+    #[cfg(feature = "nope")]
+    {
+        let mut memory = crate::simplefoc::memory::MemoryController::new(eeprom);
 
-        adrc: None,
-    };
+        let motor_id = robotarm_protocol::MotorId(0);
 
-    memory.save_id(motor_id).unwrap();
-    debug!("Saved ID: {:?}", motor_id);
+        // #[cfg(feature = "nope")]
+        let mut config = robotarm_protocol::saved_config::SavedConfig {
+            motor_id,
 
-    let id2 = memory.load_id().unwrap();
-    debug!("Loaded ID: {:?}", id2);
+            motor_direction_cw: None,
+            motor_pole_pairs: Some(11),
+            motor_phase_resistance: Some(2.8),
+            motor_kv: Some(100.),
+            motor_zero_electrical_angle: None,
+            motor_voltage_limit: 4.0,
 
-    memory.save_config(&config).unwrap();
-    debug!("Saved config");
+            encoder_calibration: None,
 
-    let config2 = memory.load_config().unwrap();
-    debug!("Loaded config: {:?}", config2);
+            adrc: None,
+        };
 
-    debug!("match: {}", config == config2);
+        memory.save_id(motor_id).unwrap();
+        debug!("Saved ID: {:?}", motor_id);
+
+        let id2 = memory.load_id().unwrap();
+        debug!("Loaded ID: {:?}", id2);
+
+        memory.save_config(&config).unwrap();
+        debug!("Saved config");
+
+        let config2 = memory.load_config().unwrap();
+        debug!("Loaded config: {:?}", config2);
+
+        debug!("match: {}", config == config2);
+    }
 
     // let buf0 = [1u8, 2, 3, 4, 5, 6];
 
@@ -2502,8 +2531,8 @@ async fn main(spawner: Spawner) {
 }
 
 // LED test PIO
-// #[cfg(feature = "nope")]
-#[embassy_executor::main]
+#[cfg(feature = "nope")]
+// #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     let p = embassy_rp::init(Default::default());
 
