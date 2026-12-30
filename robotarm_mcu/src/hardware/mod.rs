@@ -15,6 +15,7 @@ pub mod mt6816;
 // pub mod smooth_sensor;
 pub mod m24c64;
 pub mod max485;
+pub mod pio_i2c;
 pub mod rgb_led;
 pub mod sp3485;
 pub mod uart_pio;
@@ -28,13 +29,16 @@ pub type Spi0Bus = embassy_sync::blocking_mutex::Mutex<
     >,
 >;
 
-// pub type Spi1Bus = embassy_sync::mutex::Mutex<
-//     embassy_sync::blocking_mutex::raw::NoopRawMutex,
-//     embassy_rp::spi::Spi<'static, embassy_rp::peripherals::SPI1, embassy_rp::spi::Blocking>,
-// >;
+pub type Spi1Bus = embassy_sync::blocking_mutex::Mutex<
+    embassy_sync::blocking_mutex::raw::NoopRawMutex,
+    // embassy_rp::spi::Spi<'static, embassy_rp::peripherals::SPI1, embassy_rp::spi::Blocking>,
+    core::cell::RefCell<
+        embassy_rp::spi::Spi<'static, embassy_rp::peripherals::SPI1, embassy_rp::spi::Blocking>,
+    >,
+>;
 
 pub static SPI_BUS0: static_cell::StaticCell<Spi0Bus> = static_cell::StaticCell::new();
-// pub static SPI_BUS1: static_cell::StaticCell<Spi1Bus> = static_cell::StaticCell::new();
+pub static SPI_BUS1: static_cell::StaticCell<Spi1Bus> = static_cell::StaticCell::new();
 
 pub struct NoopEncoder;
 

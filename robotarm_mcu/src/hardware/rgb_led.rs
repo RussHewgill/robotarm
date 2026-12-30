@@ -86,6 +86,8 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
     }
 }
 
+const NUM_LEDS: usize = 2;
+
 #[derive(defmt::Format, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LEDState {
     Off,
@@ -121,14 +123,17 @@ impl LEDState {
 
 pub struct StatusLEDs {
     sm: embassy_rp::pio::StateMachine<'static, embassy_rp::peripherals::PIO0, 0>,
-    pin_pwr: embassy_rp::gpio::Output<'static>,
+    // pin_pwr: embassy_rp::gpio::Output<'static>,
+    // num_leds: usize,
 }
 
 impl StatusLEDs {
     pub fn new(
         pio: Peri<'static, embassy_rp::peripherals::PIO0>,
-        pin: Peri<'static, embassy_rp::peripherals::PIN_22>,
-        pin_pwr: Peri<'static, embassy_rp::peripherals::PIN_23>,
+        // pin: Peri<'static, embassy_rp::peripherals::PIN_22>,
+        pin: Peri<'static, embassy_rp::peripherals::PIN_16>,
+        // num_leds: usize,
+        // pin_pwr: Peri<'static, embassy_rp::peripherals::PIN_23>,
     ) -> Self {
         // 10 cycles/bit @ 8 MHz = 1.25 us/bit (800 kbps).
         // High times: 0-bit = 2 cycles (250 ns), 1-bit = 5 cycles (625 ns) — centered on SK6812 specs.
@@ -170,32 +175,49 @@ impl StatusLEDs {
         sm0.set_config(&cfg);
         sm0.set_enable(true);
 
-        let pin_pwr = embassy_rp::gpio::Output::new(pin_pwr, embassy_rp::gpio::Level::High);
+        // let pin_pwr = embassy_rp::gpio::Output::new(pin_pwr, embassy_rp::gpio::Level::High);
 
-        Self { sm: sm0, pin_pwr }
+        // Self { sm: sm0, pin_pwr }
+        Self { sm: sm0 }
     }
 
     // #[inline(never)]
     // #[inline(always)]
-    pub fn set_color(&mut self, color: smart_leds::RGB8) {
+    pub fn set_color0(&mut self, color: smart_leds::RGB8) {
         // debug!("Setting color: {:?}", (color[0].r, color[0].g, color[0].b));
         // for c in color {
         //     self._set_color(c);
         // }
-        self._set_color(color);
+        self._set_color0(color);
     }
 
-    fn _set_color(&mut self, color: smart_leds::RGB8) {
+    fn _set_color0(&mut self, color: smart_leds::RGB8) {
         let grb: u32 =
             ((color.g as u32) << 24) | ((color.r as u32) << 16) | ((color.b as u32) << 8);
 
         self.sm.tx().try_push(grb);
     }
 
+    pub fn disable(&mut self) {
+        for _ in 0..NUM_LEDS {
+            self.sm.tx().try_push(0);
+        }
+    }
+
+    pub fn set_colors(&mut self, colors: &[smart_leds::RGB8]) {
+        for i in 0..NUM_LEDS {
+            if i < colors.len() {
+                self._set_color0(colors[i]);
+            }
+        }
+    }
+
+    // pub fn set_color_raw(&mut self, )
+
     // #[inline(never)]
     // #[inline(always)]
     pub fn set_state(&mut self, state: LEDState) {
         // self.set_color([state.to_color(), colors::YELLOW]);
-        self.set_color(state.to_color());
+        self.set_color0(state.to_color());
     }
 }

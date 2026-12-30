@@ -31,8 +31,8 @@ pub async fn core1_task(
         //     embassy_rp::peripherals::SPI0,
         // >,
         crate::hardware::mt6816::Mt6816<
-            embassy_rp::peripherals::SPI0,
-            // embassy_rp::peripherals::SPI1,
+            // embassy_rp::peripherals::SPI0,
+            embassy_rp::peripherals::SPI1,
         >,
         // INA226<
         //     embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Async>,

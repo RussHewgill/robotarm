@@ -5,6 +5,9 @@ use embedded_hal_async::i2c::I2c;
 
 // https://github.com/Christopher-06/m24c64-driver/blob/master/src/
 
+// mod pio {
+// }
+
 /// M24C64 EEPROM Driver
 pub struct M24C64<I2C> {
     /// I2C Interface
