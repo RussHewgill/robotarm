@@ -178,10 +178,15 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
             unimplemented!()
         };
 
-        let Some(current) = current_sensor.prev_foc_currents() else {
+        let Ok(current) = current_sensor.get_foc_currents(electrical_angle) else {
             error!("FOC current control requires a current sensor reading");
             return;
         };
+
+        // let Some(current) = current_sensor.prev_foc_currents() else {
+        //     error!("FOC current control requires a current sensor reading");
+        //     return;
+        // };
 
         // filter values
         self.motor.current.q = self.lpf_current_q.filter_with_timestamp(current.q, t_us);

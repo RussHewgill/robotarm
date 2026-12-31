@@ -27,8 +27,8 @@ pub struct MemoryController {
 }
 
 impl MemoryController {
-    // pub fn new(eeprom: M24C64<I2c<'static, I2C1, Blocking>>) -> Self
     pub fn new(
+        // eeprom: M24C64<I2c<'static, I2C1, Blocking>>,
         eeprom: M24C64<crate::hardware::pio_i2c::PioI2c<'static, embassy_rp::peripherals::PIO1, 0>>,
     ) -> Self {
         Self {

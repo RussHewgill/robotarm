@@ -33,7 +33,8 @@ impl<T: embassy_rp::spi::Instance + 'static> INA240<T> {
         use embassy_embedded_hal::SetConfig;
 
         let mut config = embassy_rp::spi::Config::default();
-        config.frequency = 4_000_000;
+        // config.frequency = 4_000_000;
+        config.frequency = 8_000_000;
 
         config.polarity = embassy_rp::spi::Polarity::IdleHigh;
         config.phase = embassy_rp::spi::Phase::CaptureOnSecondTransition;
@@ -103,8 +104,8 @@ impl<T: embassy_rp::spi::Instance + 'static> INA240<T> {
         let current0 = self.raw_to_amps(voltage0 as f32, offset);
         let current1 = self.raw_to_amps(voltage1 as f32, offset);
 
-        debug!("Current0: {}", current0);
-        debug!("Current1: {}", current1);
+        // debug!("Current0: {}", current0);
+        // debug!("Current1: {}", current1);
 
         self.prev_raw = (current0, current1);
 

@@ -26,20 +26,11 @@ pub static EXECUTOR1: StaticCell<embassy_executor::Executor> = StaticCell::new()
 pub async fn core1_task(
     mut foc: crate::simplefoc::foc_types::SimpleFOC<
         'static,
-        // crate::hardware::mt_6701_ssi::MT6701<
-        //     // embassy_rp::spi::Spi<'static, embassy_rp::peripherals::SPI0, embassy_rp::spi::Async>,
-        //     embassy_rp::peripherals::SPI0,
-        // >,
         crate::hardware::mt6816::Mt6816<
             // embassy_rp::peripherals::SPI0,
             embassy_rp::peripherals::SPI1,
         >,
-        // INA226<
-        //     embassy_rp::i2c::I2c<'static, embassy_rp::peripherals::I2C0, embassy_rp::i2c::Async>,
-        // >,
-        // INA240<embassy_rp::peripherals::DMA_CH0>,
-        // crate::hardware::ina240::INA240,
-        // crate::hardware::acs712::ACS712,
+        crate::hardware::ina240::INA240<embassy_rp::peripherals::SPI0>,
     >,
     // mut output_encoder: Option<
     //     crate::hardware::mt_6701::MT6701<
@@ -90,7 +81,7 @@ pub async fn core1_task(
 async fn test_init(
     foc: &mut crate::simplefoc::foc_types::SimpleFOC<
         'static,
-        crate::hardware::mt6816::Mt6816<embassy_rp::peripherals::SPI0>,
+        crate::hardware::mt6816::Mt6816<embassy_rp::peripherals::SPI1>,
     >,
 ) {
     // foc.init();

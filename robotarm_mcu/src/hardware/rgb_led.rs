@@ -13,7 +13,7 @@ mod colors {
     use smart_leds::RGB8;
 
     // const MULT: f64 = 0.4;
-    const MULT: f64 = 0.3;
+    const MULT: f64 = 0.2;
 
     pub const OFF: RGB8 = RGB8 { r: 0, g: 0, b: 0 };
     pub const RED: RGB8 = RGB8 {

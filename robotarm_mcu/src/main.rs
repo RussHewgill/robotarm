@@ -1532,13 +1532,63 @@ async fn main(spawner: Spawner) {
     //
 }
 
+// Frequency test
+#[cfg(feature = "nope")]
+// #[embassy_executor::main]
+async fn main(spawner: Spawner) {
+    let p = embassy_rp::init(Default::default());
+
+    debug!("Starting Current Sensor test");
+
+    // #[cfg(feature = "nope")]
+    let mut pwm = {
+        let mut c = embassy_rp::pwm::Config::default();
+        // let desired_freq_hz = 24_000 * 2;
+        // let desired_freq_hz = 24_000 * 2 * 2;
+        let desired_freq_hz = 1_000;
+        let clock_freq_hz = embassy_rp::clocks::clk_sys_freq();
+
+        let div = 16u8;
+        let period = (clock_freq_hz / (desired_freq_hz * div as u32)) as u16 - 1;
+
+        debug!("system clock frequency: {}", clock_freq_hz);
+        debug!("PWM period: {}", period); // 18927
+
+        c.top = period;
+        c.divider = div.into();
+        c.phase_correct = false;
+
+        // let mut c = embassy_rp::pwm::Config::default();
+
+        let pwm0 = embassy_rp::pwm::Pwm::new_output_b(p.PWM_SLICE4, p.PIN_9, c.clone());
+        pwm0
+    };
+
+    let max = pwm.max_duty_cycle();
+    let _ = pwm.set_duty_cycle(max / 2);
+    core::future::pending::<()>().await;
+
+    // let mut pin = Output::new(p.PIN_9, embassy_rp::gpio::Level::Low);
+
+    // let freq = 1_000;
+    // let t = 1_000_0000 / freq;
+    // loop {
+    //     pin.set_high();
+    //     embassy_time::block_for(embassy_time::Duration::from_micros(t));
+    //     pin.set_low();
+    //     embassy_time::block_for(embassy_time::Duration::from_micros(t));
+    // }
+
+    //
+}
+
 /// MARK: Main
 // #[cfg(feature = "nope")]
 #[cortex_m_rt::entry]
 fn main() -> ! {
     let p = embassy_rp::init(Default::default());
 
-    let voltage_limit = 4.0;
+    let voltage_limit = 3.0;
 
     #[cfg(feature = "nope")]
     let mut memory = {
@@ -1559,13 +1609,15 @@ fn main() -> ! {
 
     // PIO memory
     let memory = {
-        let sda = p.PIN_19;
-        let scl = p.PIN_20;
+        // let sda = p.PIN_26;
+        // let scl = p.PIN_27;
         // let mut config = embassy_rp::i2c::Config::default();
         // config.frequency = 400_000;
-        // let mut i2c = embassy_rp::i2c::I2c::new_async(p.I2C1, scl, sda, Irqs, config);
+        // // let mut i2c = embassy_rp::i2c::I2c::new_async(p.I2C1, scl, sda, Irqs, config);
         // let mut i2c = embassy_rp::i2c::I2c::new_blocking(p.I2C1, scl, sda, config);
 
+        let sda = p.PIN_19;
+        let scl = p.PIN_20;
         let embassy_rp::pio::Pio {
             mut common,
             sm0,
@@ -1718,17 +1770,17 @@ fn main() -> ! {
     );
 
     let status_leds = {
-        // let embassy_rp::pio::Pio {
-        //     mut common, sm0, ..
-        // } = embassy_rp::pio::Pio::new(p.PIO0, Irqs);
+        let mut leds = crate::hardware::rgb_led::StatusLEDs::new(p.PIO0, p.PIN_16);
 
-        // crate::hardware::rgb_led::StatusLEDs::new(common, sm0, p.DMA_CH3, p.PIN_22, p.PIN_23)
-        crate::hardware::rgb_led::StatusLEDs::new(p.PIO0, p.PIN_16)
+        leds.disable();
+
+        leds
     };
 
     let mut foc = crate::simplefoc::foc_types::SimpleFOC::new(
         encoder,
-        None::<()>,
+        // None::<()>,
+        Some(current_sensor),
         pwm_driver,
         motor,
         comms,
@@ -1739,10 +1791,12 @@ fn main() -> ! {
     // test config
     {
         foc.id = motor_id;
-        foc.set_motion_control(robotarm_protocol::MotionControlType::Angle);
-        foc.set_torque_control(robotarm_protocol::TorqueControlType::EstimatedCurrent);
-        // foc.set_encoder_direction(simplefoc::types::SensorDirection::CW);
-        // foc.set_zero_electric_angle(3.387);
+        // foc.set_motion_control(robotarm_protocol::MotionControlType::Angle);
+        foc.set_motion_control(robotarm_protocol::MotionControlType::Torque);
+        // foc.set_torque_control(robotarm_protocol::TorqueControlType::EstimatedCurrent);
+        foc.set_torque_control(robotarm_protocol::TorqueControlType::FOCCurrent);
+        foc.set_encoder_direction(simplefoc::types::SensorDirection::CCW);
+        foc.set_zero_electric_angle(5.059645);
         foc.state_observer.set_rotor_inertia(50. * 1e-7);
         foc.state_observer.set_speed_factor(500.);
         foc.state_observer.set_observer_bandwidth(60.);

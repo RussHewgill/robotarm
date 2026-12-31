@@ -361,12 +361,11 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         } else if dt_us > 20_000 {
             // self.prev_t_us = t_us;
             // return measured_angle;
-            debug!("dt_us is too large, disabling motor");
-            if self.enabled {
-                self.disable();
-            }
-            // panic!()
-            return;
+            // debug!("dt_us is too large, disabling motor");
+            // if self.enabled {
+            //     self.disable();
+            // }
+            // return;
         }
         let dt = dt_us as f32 * 1e-6; // Convert microseconds to seconds
 

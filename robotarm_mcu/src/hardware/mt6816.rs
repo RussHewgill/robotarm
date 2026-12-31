@@ -69,9 +69,9 @@ impl<T: embassy_rp::spi::Instance + 'static> Mt6816<T> {
         use embassy_embedded_hal::SetConfig;
 
         let mut config = embassy_rp::spi::Config::default();
-        // config.frequency = 4_000_000;
+        config.frequency = 4_000_000;
         // config.frequency = 2_000_000;
-        config.frequency = 1_000_000;
+        // config.frequency = 1_000_000;
         // config.frequency = 0_200_000;
         config.polarity = embassy_rp::spi::Polarity::IdleHigh;
         config.phase = embassy_rp::spi::Phase::CaptureOnSecondTransition;

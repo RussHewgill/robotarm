@@ -123,6 +123,10 @@ pub enum SerialCommand {
         motion_control: MotionControlType,
         target: f32,
     },
+    SetMotorControlType {
+        motor_id: MotorId,
+        control_type: MotionControlType,
+    },
     SetMotorEnabled {
         motor_id: MotorId,
         enabled: bool,
@@ -200,6 +204,7 @@ impl SerialCommand {
             SerialCommand::LoadConfigFromFlash { motor_id: id } => *id,
             SerialCommand::SaveConfigToFlash { motor_id: id } => *id,
             SerialCommand::ResetADRC { motor_id: id } => *id,
+            SerialCommand::SetMotorControlType { motor_id: id, .. } => *id,
             // _ => MotorId::UNSET,
         }
     }
@@ -294,6 +299,7 @@ impl SerialCommand {
             SerialCommand::SetMotorEnabled { .. } => 13,
             SerialCommand::LoadConfigFromFlash { .. } => 14,
             SerialCommand::ResetADRC { .. } => 15,
+            SerialCommand::SetMotorControlType { .. } => 16,
         }
     }
 }

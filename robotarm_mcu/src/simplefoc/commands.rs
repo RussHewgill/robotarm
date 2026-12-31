@@ -185,6 +185,12 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
                     }
                 }
             }
+            SerialCommand::SetMotorControlType {
+                motor_id,
+                control_type,
+            } => {
+                self.motion_control = control_type;
+            }
             SerialCommand::SetMotorConfig { motor_id, config } => {
                 self.set_config(config);
             }
@@ -213,7 +219,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
                 msg_id,
                 timeout,
             } => {
-                debug!("Requesting motor settings for motor_id: {}", motor_id);
+                // debug!("Requesting motor settings for motor_id: {}", motor_id);
                 let (b0, speed_factor, observer_bandwidth, controller_bandwidth, _, _, _) =
                     self.state_observer.get_params();
                 let msg = SerialLogMessage::MotorConfig {
