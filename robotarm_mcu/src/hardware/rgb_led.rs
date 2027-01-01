@@ -69,7 +69,7 @@ mod colors {
 }
 
 impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, CURRENT> {
-    pub async fn update_leds(&mut self) {
+    pub fn update_leds(&mut self) {
         if let Some(state) = self.status_led_state {
             self.status_leds.set_state(state);
 
@@ -184,11 +184,10 @@ impl StatusLEDs {
     // #[inline(never)]
     // #[inline(always)]
     pub fn set_color0(&mut self, color: smart_leds::RGB8) {
-        // debug!("Setting color: {:?}", (color[0].r, color[0].g, color[0].b));
-        // for c in color {
-        //     self._set_color(c);
-        // }
-        self._set_color0(color);
+        // self._set_color0(color);
+
+        defmt::warn!("Disabling LED");
+        self.disable();
     }
 
     fn _set_color0(&mut self, color: smart_leds::RGB8) {

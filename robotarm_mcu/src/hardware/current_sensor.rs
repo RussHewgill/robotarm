@@ -79,10 +79,29 @@ pub trait CurrentSensor {
         //     }
         // }
 
-        let alpha = current.a;
-        let beta = _1_SQRT3 * current.a + _2_SQRT3 * current.b;
-
-        ABCurrents { alpha, beta }
+        if current.c == 0.0 {
+            let alpha = current.a;
+            let beta = _1_SQRT3 * current.a + _2_SQRT3 * current.b;
+            ABCurrents { alpha, beta }
+        } else if current.a == 0.0 {
+            let a = -current.c - current.b;
+            let alpha = a;
+            let beta = _1_SQRT3 * a + _2_SQRT3 * current.b;
+            ABCurrents { alpha, beta }
+        } else if current.b == 0.0 {
+            let b = -current.a - current.c;
+            let alpha = current.a;
+            let beta = _1_SQRT3 * current.a + _2_SQRT3 * b;
+            ABCurrents { alpha, beta }
+        } else {
+            // signal filtering using identity a + b + c = 0. Assumes measurement error is normally distributed.
+            let mid = (1. / 3.) * (current.a + current.b + current.c);
+            let a = current.a - mid;
+            let b = current.b - mid;
+            let alpha = a;
+            let beta = _1_SQRT3 * a + _2_SQRT3 * b;
+            ABCurrents { alpha, beta }
+        }
     }
 
     fn get_dq_currents(&mut self, ab_current: ABCurrents, electrical_angle: f32) -> DQCurrents {
@@ -98,18 +117,27 @@ pub trait CurrentSensor {
 
     fn get_average_currents(&mut self) -> Result<PhaseCurrents, Self::Error> {
         let mut a = 0.0;
-        let mut b = 0.0;
+        // let mut b = 0.0;
         let mut c = 0.0;
 
         for i in 0..100 {
             let currents = self.get_phase_currents()?;
 
             a = a * 0.6 + 0.4 * currents.a;
-            b = b * 0.6 + 0.4 * currents.b;
+            // b = b * 0.6 + 0.4 * currents.b;
             c = c * 0.6 + 0.4 * currents.c;
+            // a += currents.a;
+            // b += currents.b;
+            // c += currents.c;
 
             embassy_time::block_for(embassy_time::Duration::from_millis(3));
         }
+
+        // a /= 100.0;
+        // b /= 100.0;
+        // c /= 100.0;
+
+        let b = -a - c;
 
         Ok(PhaseCurrents { a, b, c })
     }

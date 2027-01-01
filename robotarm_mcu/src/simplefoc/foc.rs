@@ -419,8 +419,8 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
                 pos_next_update = (Instant::now() + pos_interval).as_micros();
             }
 
-            self.loop_foc(t_us).await;
-            self.update_foc(t_us).await;
+            self.loop_foc(t_us);
+            self.update_foc(t_us);
 
             let vel = self.state_observer.get_state_velocity();
             let dist = self.state_observer.get_state_disturbance();
@@ -746,7 +746,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         Self::normalize_angle(angle)
     }
 
-    fn get_encoder_electrical_angle(&self) -> f32 {
+    pub fn get_encoder_electrical_angle(&self) -> f32 {
         let shaft_angle = self.encoder.get_mechanical_angle();
         let angle = self.sensor_direction.multiplier() * self.motor.pole_pairs as f32 * shaft_angle
             - self.zero_electric_angle;

@@ -15,7 +15,44 @@
             "problemMatcher": []
         },
         {
+            // "label": "build_copy_run",
             "label": "custom_run2",
+            "type": "shell",
+            // "options": {
+            //     "env": {
+            //         "CARGO_LOG": "cargo::core::compiler::fingerprint=info",
+            //     }
+            // },
+            "command": "probe-rs",
+            // "args": [
+            //     "run",
+            //     ".\\target\\thumbv8m.main-none-eabihf\\release\\robotarm_mcu",
+            //     "--chip",
+            //     "rp235x",
+            //     "--reset"
+            // ],
+            "args": [
+                "profile",
+                "--chip",
+                "RP235x",
+                "--duration",
+                "10",
+                ".\\target\\thumbv8m.main-none-eabihf\\release\\robotarm_mcu",
+                "--reset2",
+                "--flash",
+                "--reset-before-profile",
+                "callstack",
+                // "--cores",
+                // "0",
+                // "--rate",
+                // "1000",
+                "naive-dwarf",
+            ],
+            // "command": "cargo embed --release",
+            "problemMatcher": []
+        },
+        {
+            "label": "custom_run3",
             // "type": "shell",
             // "command": "cargo embed --release",
             "dependsOrder": "sequence",

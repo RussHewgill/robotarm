@@ -26,6 +26,7 @@ use embassy_rp::{bind_interrupts, gpio::Output, pwm::SetDutyCycle};
 use embassy_time::{Instant, Ticker, Timer};
 
 use crate::configs::*;
+use crate::hardware::current_sensor::CurrentSensor;
 use crate::hardware::encoder_sensor::EncoderSensor;
 
 // use crate::simplefoc::SimpleFOC;
@@ -1400,10 +1401,11 @@ async fn main(spawner: Spawner) {
 
         let mut c = embassy_rp::pwm::Config::default();
         // let desired_freq_hz = 24_000 * 2;
-        let desired_freq_hz = 24_000 * 2 * 2;
+        // let desired_freq_hz = 24_000 * 2 * 2;
+        let desired_freq_hz = 24_000;
         let clock_freq_hz = embassy_rp::clocks::clk_sys_freq();
 
-        let div = 1;
+        let div = 16u8;
         let period = (clock_freq_hz / (desired_freq_hz * div as u32)) as u16 - 1;
 
         c.top = period;
@@ -1431,7 +1433,7 @@ async fn main(spawner: Spawner) {
         driver
     };
 
-    // #[cfg(feature = "nope")]
+    #[cfg(feature = "nope")]
     let mut ina240 = {
         let spi_bus = {
             let miso = p.PIN_4;
@@ -1468,39 +1470,31 @@ async fn main(spawner: Spawner) {
     // let mut pin0 = embassy_rp::gpio::Output::new(p.PIN_1, embassy_rp::gpio::Level::High);
     // let mut pin1 = embassy_rp::gpio::Output::new(p.PIN_16, embassy_rp::gpio::Level::High);
 
-    // #[cfg(feature = "nope")]
+    #[cfg(feature = "nope")]
     {
         pwm_driver.enable();
 
         let x = 0.5;
 
         pwm_driver.set_duty_cycles_f32(0., 0., 0.);
-        Timer::after_millis(1).await;
-        ina240.read_currents();
-        Timer::after_millis(1000).await;
+        Timer::after_millis(300).await;
+        let currents = ina240.get_average_currents();
+        debug!("Average currents: {:?}", currents);
 
-        debug!("Setting phase A to {}", x);
         pwm_driver.set_duty_cycles_f32(x, 0., 0.);
-        Timer::after_millis(1).await;
-        ina240.read_currents();
-        Timer::after_millis(1000).await;
+        Timer::after_millis(300).await;
+        let currents = ina240.get_average_currents();
+        debug!("Average currents: {:?}", currents);
 
-        debug!("Setting phase B to {}", x);
         pwm_driver.set_duty_cycles_f32(0., x, 0.);
-        Timer::after_millis(1).await;
-        ina240.read_currents();
-        Timer::after_millis(1000).await;
+        Timer::after_millis(300).await;
+        let currents = ina240.get_average_currents();
+        debug!("Average currents: {:?}", currents);
 
-        debug!("Setting phase C to {}", x);
         pwm_driver.set_duty_cycles_f32(0., 0., x);
-        Timer::after_millis(1).await;
-        ina240.read_currents();
-        Timer::after_millis(1000).await;
-
-        pwm_driver.set_duty_cycles_f32(0., 0., 0.);
-        Timer::after_millis(1).await;
-        ina240.read_currents();
-        Timer::after_millis(1000).await;
+        Timer::after_millis(300).await;
+        let currents = ina240.get_average_currents();
+        debug!("Average currents: {:?}", currents);
 
         pwm_driver.disable();
     }
@@ -1652,6 +1646,7 @@ fn main() -> ! {
     let motor_id = robotarm_protocol::MotorId(0);
 
     // current sensor
+    // #[cfg(feature = "nope")]
     let spi_bus0 = {
         let miso = p.PIN_4;
         let mosi = p.PIN_7;
@@ -1713,10 +1708,12 @@ fn main() -> ! {
 
         let mut c = embassy_rp::pwm::Config::default();
         // let desired_freq_hz = 24_000 * 2;
-        let desired_freq_hz = 24_000 * 2 * 2;
+        // let desired_freq_hz = 24_000 * 2 * 2;
+        let desired_freq_hz = 24_000;
         let clock_freq_hz = embassy_rp::clocks::clk_sys_freq();
 
-        let div = 1;
+        // let div = 1;
+        let div = 16u8;
         let period = (clock_freq_hz / (desired_freq_hz * div as u32)) as u16 - 1;
 
         c.top = period;
@@ -1744,6 +1741,7 @@ fn main() -> ! {
         driver
     };
 
+    // #[cfg(feature = "nope")]
     let current_sensor = {
         let mut cs = embassy_rp::gpio::Output::new(p.PIN_5, embassy_rp::gpio::Level::High);
 
@@ -1757,6 +1755,26 @@ fn main() -> ! {
         ina240
     };
 
+    #[cfg(feature = "nope")]
+    let current_sensor = {
+        let miso = p.PIN_4;
+        let mosi = p.PIN_7;
+        let sck = p.PIN_6;
+
+        let mut cs = embassy_rp::gpio::Output::new(p.PIN_5, embassy_rp::gpio::Level::High);
+
+        let spi = embassy_rp::spi::Spi::new_blocking(
+            p.SPI0,
+            sck,
+            mosi,
+            miso,
+            embassy_rp::spi::Config::default(),
+        );
+
+        let mut ina240 = crate::hardware::ina240::INA240::new(spi, cs);
+        ina240
+    };
+
     let comms = comms::logger::CommsLogger::new();
 
     // let pre_foc = PreFOC::new(encoder, None::<()>, pwm_driver1, usb);
@@ -1766,7 +1784,8 @@ fn main() -> ! {
         11,         // pole pairs
         Some(2.8),  // phase resistance
         Some(100.), // motor kv
-        None,
+        // None,
+        Some(1.2),
     );
 
     let status_leds = {
@@ -1779,8 +1798,8 @@ fn main() -> ! {
 
     let mut foc = crate::simplefoc::foc_types::SimpleFOC::new(
         encoder,
-        // None::<()>,
-        Some(current_sensor),
+        None::<()>,
+        // Some(current_sensor),
         pwm_driver,
         motor,
         comms,
@@ -1791,8 +1810,8 @@ fn main() -> ! {
     // test config
     {
         foc.id = motor_id;
-        // foc.set_motion_control(robotarm_protocol::MotionControlType::Angle);
-        foc.set_motion_control(robotarm_protocol::MotionControlType::Torque);
+        foc.set_motion_control(robotarm_protocol::MotionControlType::Angle);
+        // foc.set_motion_control(robotarm_protocol::MotionControlType::Torque);
         // foc.set_torque_control(robotarm_protocol::TorqueControlType::EstimatedCurrent);
         foc.set_torque_control(robotarm_protocol::TorqueControlType::FOCCurrent);
         foc.set_encoder_direction(simplefoc::types::SensorDirection::CCW);
@@ -1801,6 +1820,8 @@ fn main() -> ! {
         foc.state_observer.set_speed_factor(500.);
         foc.state_observer.set_observer_bandwidth(60.);
         foc.state_observer.set_controller_bandwidth(20.);
+
+        // foc.tune_current_pids(loop_freq, bandwidth, axis_inductance_q, axis_inductance_d);
     }
 
     // second core runs rs485

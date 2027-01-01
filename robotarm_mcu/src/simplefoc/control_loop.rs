@@ -21,7 +21,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
     /// Iterative function looping FOC algorithm, setting Uq on the Motor
     /// The faster it can be run the better
     #[inline(always)]
-    pub async fn loop_foc(&mut self, t_us: u64) {
+    pub fn loop_foc(&mut self, t_us: u64) {
         // let mut read_current = false;
 
         #[cfg(feature = "nope")]
@@ -67,7 +67,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
 
         // if self.enabled {
         // }
-        self.update_adrc(t_us, self.motor.current.q).await;
+        self.update_adrc(t_us, self.motor.current.q);
 
         let electrical_angle = self.get_electrical_angle();
 
@@ -151,7 +151,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
                 unimplemented!()
             }
             TorqueControlType::FOCCurrent => {
-                self.torque_foc_current(t_us, electrical_angle).await;
+                self.torque_foc_current(t_us, electrical_angle);
             }
         }
 
@@ -172,7 +172,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         self.set_phase_voltage(self.motor.voltage.q, self.motor.voltage.d, electrical_angle);
     }
 
-    async fn torque_foc_current(&mut self, t_us: u64, electrical_angle: f32) {
+    fn torque_foc_current(&mut self, t_us: u64, electrical_angle: f32) {
         let Some(current_sensor) = &mut self.current_sensor else {
             error!("FOC current control requires a current sensor");
             unimplemented!()
@@ -210,7 +210,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
     }
 
     #[inline(always)]
-    pub async fn update_foc(&mut self, t_us: u64) {
+    pub fn update_foc(&mut self, t_us: u64) {
         if self.motion_downsample > 0 {
             if self.motion_downsample_counter >= self.motion_downsample {
                 self.motion_downsample_counter = 0;
@@ -614,7 +614,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
 
     /// if request command has been recieved, send reply
     #[inline(always)]
-    pub async fn debug_loop(&mut self, t_us: u64) {
+    pub fn debug_loop(&mut self, t_us: u64) {
         while let Some(cmd) = self.debug_queue.pop_front() {
             match cmd {
                 SerialCommand::RequestMotorStatus {

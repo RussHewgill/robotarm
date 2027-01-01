@@ -26,6 +26,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
 pub async fn align_current_sensor(
     driver: &mut crate::simplefoc::pwm_driver::PWMDriver<'_>,
     encoder: &mut crate::hardware::ina240::INA240<embassy_rp::peripherals::SPI0>,
+    // encoder: &mut crate::hardware::ina240::INA240,
     voltage: f32,
     modulation_centered: bool,
 ) {

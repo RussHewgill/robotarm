@@ -3,6 +3,7 @@ pub mod current_control;
 pub mod lowpass;
 pub mod luenberger;
 pub mod pid;
+pub mod pid_current;
 pub mod pid_standard;
 pub mod pid_tuning;
 pub mod pid_tuning_vel;

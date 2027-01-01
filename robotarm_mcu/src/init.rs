@@ -30,7 +30,8 @@ pub async fn core1_task(
             // embassy_rp::peripherals::SPI0,
             embassy_rp::peripherals::SPI1,
         >,
-        crate::hardware::ina240::INA240<embassy_rp::peripherals::SPI0>,
+        // crate::hardware::ina240::INA240<embassy_rp::peripherals::SPI0>,
+        // crate::hardware::ina240::INA240,
     >,
     // mut output_encoder: Option<
     //     crate::hardware::mt_6701::MT6701<
@@ -68,10 +69,16 @@ pub async fn core1_task(
 
     // test_init(&mut foc).await;
 
-    // foc_loop(&mut foc, &mut output_encoder).await;
+    // foc.init_foc().await;
+    // debug!("Starting phase resistance and inductance measurement");
+    // foc.find_phase_resistance_inductance();
+    // foc.disable();
+    // debug!("Phase resistance and inductance measurement done");
+
+    foc.enable();
+
     foc_loop(&mut foc).await;
     // foc_task(&mut foc, &mut output_encoder).await;
-    // foc_task(foc).await;
 
     // spawner.spawn(foc_task(foc, output_encoder).unwrap());
 }
@@ -168,11 +175,11 @@ pub async fn foc_loop<SENSOR: EncoderSensor, CURRENT: CurrentSensor>(
 
         foc.process_async_commands().await;
 
-        foc.loop_foc(t_us).await;
-        foc.update_foc(t_us).await;
-        foc.debug_loop(t_us).await;
+        foc.loop_foc(t_us);
+        foc.update_foc(t_us);
+        foc.debug_loop(t_us);
 
-        foc.update_leds().await;
+        foc.update_leds();
 
         #[cfg(feature = "nope")]
         if let Some(output_encoder) = &mut output_encoder {

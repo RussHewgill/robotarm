@@ -324,7 +324,7 @@ impl MotorADRC {
 impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, CURRENT> {
     // #[cfg(feature = "nope")]
     #[inline(always)]
-    pub async fn update_adrc(
+    pub fn update_adrc(
         &mut self,
         t_us: u64,
         // commanded_torque: f32,
