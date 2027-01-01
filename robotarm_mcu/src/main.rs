@@ -1582,7 +1582,7 @@ async fn main(spawner: Spawner) {
 fn main() -> ! {
     let p = embassy_rp::init(Default::default());
 
-    let voltage_limit = 3.0;
+    let voltage_limit = 4.0;
 
     #[cfg(feature = "nope")]
     let mut memory = {
@@ -1781,11 +1781,12 @@ fn main() -> ! {
 
     // test motor
     let motor = simplefoc::bldc::BLDCMotor::new(
-        11,         // pole pairs
-        Some(2.8),  // phase resistance
+        11,        // pole pairs
+        Some(2.8), // phase resistance
+        // Some(5.6),  // phase resistance
         Some(100.), // motor kv
         // None,
-        Some(1.2),
+        Some(0.39),
     );
 
     let status_leds = {
@@ -1798,8 +1799,8 @@ fn main() -> ! {
 
     let mut foc = crate::simplefoc::foc_types::SimpleFOC::new(
         encoder,
-        None::<()>,
-        // Some(current_sensor),
+        // None::<()>,
+        Some(current_sensor),
         pwm_driver,
         motor,
         comms,
@@ -1810,18 +1811,23 @@ fn main() -> ! {
     // test config
     {
         foc.id = motor_id;
-        foc.set_motion_control(robotarm_protocol::MotionControlType::Angle);
-        // foc.set_motion_control(robotarm_protocol::MotionControlType::Torque);
+        // foc.set_motion_control(robotarm_protocol::MotionControlType::Angle);
+        foc.set_motion_control(robotarm_protocol::MotionControlType::Torque);
         // foc.set_torque_control(robotarm_protocol::TorqueControlType::EstimatedCurrent);
         foc.set_torque_control(robotarm_protocol::TorqueControlType::FOCCurrent);
         foc.set_encoder_direction(simplefoc::types::SensorDirection::CCW);
-        foc.set_zero_electric_angle(5.059645);
+        foc.set_zero_electric_angle(5.056);
         foc.state_observer.set_rotor_inertia(50. * 1e-7);
         foc.state_observer.set_speed_factor(500.);
         foc.state_observer.set_observer_bandwidth(60.);
         foc.state_observer.set_controller_bandwidth(20.);
 
-        // foc.tune_current_pids(loop_freq, bandwidth, axis_inductance_q, axis_inductance_d);
+        let loop_freq = 20_000;
+        let bandwidth = 100.0;
+        let axis_inductance_q = 0.00046;
+        let axis_inductance_d = 0.00032;
+
+        foc.tune_current_pids(loop_freq, bandwidth, axis_inductance_q, axis_inductance_d);
     }
 
     // second core runs rs485

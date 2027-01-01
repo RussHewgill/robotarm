@@ -557,8 +557,6 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         self.phase_v.b = -0.5 * u_alpha + super::types::_SQRT3_2 * u_beta;
         self.phase_v.c = -0.5 * u_alpha - super::types::_SQRT3_2 * u_beta;
 
-        let mut center = self.pwm_driver.voltage_limit / 2.0;
-
         // if (foc_modulation == FOCModulationType::SpaceVectorPWM){
         //     // discussed here: https://community.simplefoc.com/t/embedded-world-2023-stm32-cordic-co-processor/3107/165?u=candas1
         //     // a bit more info here: https://microchipdeveloper.com/mct5001:which-zsm-is-best
@@ -568,15 +566,10 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         //     center -= (Umax+Umin) / 2;
         // }
 
-        if self.modulation == FOCModulation::SpaceVectorPWM {
-            // Space Vector PWM modulation
-            let umin = self.phase_v.a.min(self.phase_v.b.min(self.phase_v.c));
-            let umax = self.phase_v.a.max(self.phase_v.b.max(self.phase_v.c));
-            center = center - (umax + umin) / 2.0;
-        }
+        // self.modulation = FOCModulation::SinePWM;
 
         let modulation_centered = true; // default
-        // let modulation_centered = false;
+        // let modulation_centered = false; // low side current sensing only
 
         if !modulation_centered {
             let umin = self.phase_v.a.min(self.phase_v.b.min(self.phase_v.c));
@@ -584,6 +577,15 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
             self.phase_v.b -= umin;
             self.phase_v.c -= umin;
         } else {
+            let mut center = self.pwm_driver.voltage_limit / 2.0;
+
+            if self.modulation == FOCModulation::SpaceVectorPWM {
+                // Space Vector PWM modulation
+                let umin = self.phase_v.a.min(self.phase_v.b.min(self.phase_v.c));
+                let umax = self.phase_v.a.max(self.phase_v.b.max(self.phase_v.c));
+                center = center - (umax + umin) / 2.0;
+            }
+
             self.phase_v.a += center;
             self.phase_v.b += center;
             self.phase_v.c += center;

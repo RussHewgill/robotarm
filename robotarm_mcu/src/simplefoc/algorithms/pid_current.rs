@@ -12,14 +12,17 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
     pub fn find_phase_resistance_inductance(&mut self) {
         // self.pwm_driver.enable();
 
-        let correction_factor = 1.0;
+        // let correction_factor = 1.0;
+        let correction_factor = 1.5; // BLDC
 
-        let voltage = 4.0;
+        let voltage = 2.0;
 
         // Phase resistance
+        #[cfg(feature = "nope")]
         let resistance = {
             let _ = self.encoder.update(Instant::now().as_micros());
             let current_electrical_angle = self.get_encoder_electrical_angle();
+            debug!("Current electrical angle: {}", current_electrical_angle);
 
             self.set_phase_voltage(0., 0., current_electrical_angle);
             block_for(Duration::from_millis(500));
@@ -39,7 +42,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
 
             let _ = self.encoder.update(Instant::now().as_micros());
             let current_electrical_angle = self.get_encoder_electrical_angle();
-            // debug!("Current electrical angle: {}", current_electrical_angle);
+            debug!("Current electrical angle: {}", current_electrical_angle);
 
             for i in 0..100 {
                 self.set_phase_voltage(0., voltage / 100.0 * (i as f32), current_electrical_angle);
@@ -87,9 +90,9 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
             resistance
         };
 
-        // // Pre-rotate the angle to the q-axis (only useful with sensor, else no harm in doing it)
-        // current_electric_angle += 0.5f * _PI;
-        // current_electric_angle = _normalizeAngle(current_electric_angle);
+        // return;
+
+        let resistance = self.motor.phase_resistance.unwrap();
 
         let mut t0 = 0;
         let mut t1 = 0;
@@ -98,14 +101,16 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
         let mut lq = 0.0;
         let mut d_electrical_angle = 0.0;
 
-        // let mut iterations = 40; // how often the algorithm gets repeated.
-        let mut iterations = 10;
+        let mut iterations = 40; // how often the algorithm gets repeated.
+        // let mut iterations = 10;
         let mut cycles = 3; // averaged measurements for each iteration
         let mut risetime_us = 200; // initially short for worst case scenario with low inductance
         let mut settle_us = 100000; // initially long for worst case scenario with high inductance
 
         let _ = self.encoder.update(Instant::now().as_micros());
         let mut current_electrical_angle = self.get_encoder_electrical_angle();
+
+        // Pre-rotate the angle to the q-axis (only useful with sensor, else no harm in doing it)
         current_electrical_angle += 0.5 * crate::simplefoc::types::_PI;
         current_electrical_angle = Self::normalize_angle(current_electrical_angle);
 
@@ -120,7 +125,7 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
                 let mut dcurrent = 0.0;
 
                 for j in 0..cycles {
-                    debug!("Starting cycle: {}", j);
+                    // debug!("Starting cycle: {}", j);
                     // debug!("current_electrical_angle: {}", current_electrical_angle);
                     let Some(current_sense) = &mut self.current_sensor else {
                         return;
@@ -347,7 +352,25 @@ impl<'a, ENCODER: EncoderSensor, CURRENT: CurrentSensor> SimpleFOC<'a, ENCODER, 
             .set_p(axis_inductance_d * _2PI * bandwidth);
         self.pid_current_d.set_i(phase_res * _2PI * bandwidth);
 
+        debug!(
+            "current Q PID: P = {}, I = {}",
+            self.pid_current_q.get_p(),
+            self.pid_current_q.get_i()
+        );
+        debug!(
+            "current D PID: P = {}, I = {}",
+            self.pid_current_d.get_p(),
+            self.pid_current_d.get_i()
+        );
+
         self.lpf_current_q.tf = 1.0 / (_2PI * bandwidth * 5.0);
         self.lpf_current_d.tf = 1.0 / (_2PI * bandwidth * 5.0);
+
+        debug!(
+            "LPF current Q: tf = {}, LPF current D: tf = {}",
+            self.lpf_current_q.tf, self.lpf_current_d.tf
+        );
+
+        panic!("PIDs not converted to standard pid form");
     }
 }

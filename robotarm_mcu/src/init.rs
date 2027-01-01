@@ -30,7 +30,7 @@ pub async fn core1_task(
             // embassy_rp::peripherals::SPI0,
             embassy_rp::peripherals::SPI1,
         >,
-        // crate::hardware::ina240::INA240<embassy_rp::peripherals::SPI0>,
+        crate::hardware::ina240::INA240<embassy_rp::peripherals::SPI0>,
         // crate::hardware::ina240::INA240,
     >,
     // mut output_encoder: Option<
